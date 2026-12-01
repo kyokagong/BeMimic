@@ -1,0 +1,1679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BeMimic：Step-0 全程融合行为世界模型 — 网络设计、参数核算与训练手册</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --sidebar: #101622;
+      --card: #141c2b;
+      --content: #0e1420;
+      --border: #243047;
+      --card-border: #1e293d;
+      --fg: #e6edf7;
+      --muted: #93a4be;
+      --code-fg: #c9d8f0;
+      --primary: #4f8cff;
+      --primary-fg: #ffffff;
+      --secondary: #1d283d;
+      --secondary-fg: #c6d5ee;
+      --accent: #1d2a42;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --chart-1: #4f8cff;
+      --chart-2: #10b981;
+      --chart-3: #f59e0b;
+      --chart-4: #a855f7;
+      --chart-5: #ec4899;
+      --chart-6: #06b6d4;
+      --shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    }
+    html.light {
+      --bg: #f4f7fb;
+      --sidebar: #ffffff;
+      --card: #ffffff;
+      --content: #f8fafd;
+      --border: #d8e1ee;
+      --card-border: #e5ecf5;
+      --fg: #111827;
+      --muted: #526177;
+      --code-fg: #1e293b;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --secondary: #ebf1fb;
+      --secondary-fg: #1e3a8a;
+      --accent: #e5eefc;
+      --success: #15803d;
+      --warning: #b45309;
+      --error: #dc2626;
+      --chart-1: #2563eb;
+      --chart-2: #059669;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+      --chart-5: #db2777;
+      --chart-6: #0891b2;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 14px; scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Layout utilities */
+    .container { max-width: 1220px; margin: 0 auto; padding: 0 20px; }
+    .sticky-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    .header-inner { padding: 14px 20px 10px; max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    .header-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px;
+      font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    }
+    .badge-primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .badge-success { border-color: var(--success); color: var(--success); background: var(--content); }
+    .badge-warn { border-color: var(--warning); color: var(--warning); background: var(--content); }
+    .badge-error { border-color: var(--error); color: var(--error); background: var(--content); }
+    .badge-deploy { background: rgba(34, 197, 94, 0.14); color: var(--success); border-color: var(--success); }
+    .badge-train { background: rgba(79, 140, 255, 0.13); color: var(--primary); border-color: var(--primary); }
+
+    h1 { margin: 6px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    p { margin: 0; }
+
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .btn {
+      cursor: pointer; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      transition: all 0.15s ease; font-family: inherit;
+    }
+    .btn:hover { background: var(--accent); border-color: var(--primary); }
+    .btn-active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .btn-active:hover { background: var(--primary); }
+
+    .nav-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .nav-tabs .btn { white-space: nowrap; }
+
+    main { padding: 20px 20px 56px; max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .subcard {
+      background: var(--content);
+      border: 1px solid var(--card-border);
+      border-radius: 9px;
+      padding: 14px;
+    }
+    .section-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--card-border);
+    }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    /* Grids */
+    .grid { display: grid; gap: 14px; }
+    .g-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .g-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .g-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .g-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .g-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+    .g-3-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+    @media (max-width: 960px) {
+      .g-2, .g-3, .g-4, .g-5, .g-2-1, .g-3-2 { grid-template-columns: 1fr; }
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: left; }
+    th {
+      padding: 9px 10px; border-bottom: 1.5px solid var(--border);
+      color: var(--muted); font-weight: 700; white-space: nowrap;
+    }
+    td { padding: 9px 10px; border-bottom: 1px solid var(--card-border); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--accent); }
+    .num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+
+    /* Math styling */
+    .math-block {
+      font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+      overflow-x: auto; line-height: 1.85; padding: 12px 14px;
+      border-radius: 8px; background: var(--card); border: 1px solid var(--card-border);
+      font-size: 14.5px;
+    }
+    .math-inline { font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif; font-style: italic; }
+    .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; font-size: 0.9em; line-height: 1.15; }
+    .frac-num { border-bottom: 1px solid currentColor; padding: 0 4px 1px; }
+    .frac-den { padding: 1px 4px 0; }
+    .sum-op { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; line-height: 1.0; }
+    .sum-lim { font-size: 0.72em; font-style: normal; }
+    .sum-sym { font-size: 1.45em; font-style: normal; line-height: 0.95; }
+
+    /* Code blocks */
+    pre {
+      margin: 0; padding: 14px; border-radius: 8px; overflow-x: auto;
+      background: var(--card); border: 1px solid var(--card-border);
+      color: var(--code-fg); font-size: 12px; line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--secondary); color: var(--secondary-fg);
+    }
+    pre code { padding: 0; background: transparent; color: inherit; }
+
+    /* Progress & stacked bars */
+    .bar-track { width: 100%; height: 9px; border-radius: 5px; background: var(--card); border: 1px solid var(--card-border); overflow: hidden; display: flex; }
+    .bar-seg { height: 100%; transition: width 0.25s ease; }
+
+    /* KPI box */
+    .kpi { background: var(--content); border: 1px solid var(--card-border); border-radius: 9px; padding: 12px 14px; }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 19px; font-weight: 800; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* Accordion details */
+    details {
+      background: var(--content); border: 1px solid var(--card-border);
+      border-radius: 9px; overflow: hidden;
+    }
+    summary {
+      cursor: pointer; list-style: none; padding: 12px 14px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+      font-weight: 700; font-size: 13.5px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary:hover { background: var(--accent); }
+    .details-body { padding: 0 14px 14px; border-top: 1px solid var(--card-border); padding-top: 12px; }
+
+    /* Interactive SVG */
+    .arch-node { cursor: pointer; transition: filter 0.15s ease; }
+    .arch-node:hover { filter: brightness(1.12); }
+
+    /* Sliders */
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+
+    /* Legend dot */
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .kv-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--card-border); font-size: 12.5px; }
+    .kv-row:last-child { border-bottom: none; }
+    .layer-chain {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0;
+    }
+    .layer-box {
+      padding: 4px 8px; border-radius: 5px; font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--card); border: 1px solid var(--border); color: var(--fg);
+    }
+    .layer-arrow { color: var(--muted); font-weight: 700; }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Header -->
+  <header class="sticky-header">
+    <div class="header-inner">
+      <div class="header-top">
+        <div>
+          <div class="badges">
+            <span class="badge badge-primary">BeMimic 完整工程架构白皮书</span>
+            <span class="badge">Step-0 全程融合 WM + BFM</span>
+            <span class="badge">10 大网络张量级参数核算</span>
+            <span class="badge badge-success">50 Hz / &lt; 20 ms 实时闭环</span>
+          </div>
+          <h1>BeMimic：感知型全程融合行为世界模型 — 网络设计、参数量与训练手册</h1>
+        </div>
+        <div class="header-actions">
+          <div style="display:flex; gap:4px; background:var(--content); padding:3px; border-radius:8px; border:1px solid var(--border);">
+            <button id="prof-base" class="btn btn-active" style="border:none;">BeMimic-Base (4090 24GB)</button>
+            <button id="prof-large" class="btn" style="border:none;">BeMimic-Large (H100 / 双4090)</button>
+          </div>
+          <button id="theme-toggle" class="btn">切换浅色/深色</button>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="nav-tabs">
+        <button data-tab="all" class="btn btn-active">全景视图</button>
+        <button data-tab="arch" class="btn">1. 架构与张量接口</button>
+        <button data-tab="nets" class="btn">2. 10大网络具体设计与参数量</button>
+        <button data-tab="theory" class="btn">3. 四大数学定理</button>
+        <button data-tab="sim" class="btn">4. 频谱与OOD误差仿真</button>
+        <button data-tab="zero" class="btn">5. 零启动 / Muon / 三路EMA</button>
+        <button data-tab="recipe" class="btn">6. 单循环伪代码与20ms部署</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- Top Live KPI Strip (reacts to Base / Large profile toggle) -->
+    <section class="grid g-5" id="kpi-strip">
+      <div class="kpi">
+        <div class="kpi-label">真机部署热路径参数量 (M1+M2+M3)</div>
+        <div class="kpi-val" id="kpi-deploy" style="color:var(--success);">7.99 M</div>
+        <div class="kpi-sub" id="kpi-onnx">FP16 ONNX ≈ 16.0 MB</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">训练期可训练总参数 (M1~M10)</div>
+        <div class="kpi-val" id="kpi-train" style="color:var(--primary);">25.66 M</div>
+        <div class="kpi-sub" id="kpi-train-exact">精确：25,664,894 params</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">EMA 影子权重参数 (无梯度)</div>
+        <div class="kpi-val" id="kpi-ema" style="color:var(--chart-4);">20.49 M</div>
+        <div class="kpi-sub">Actor Polyak + BFM/Critic Target</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">估算训练峰值显存 (4096 envs, H=16)</div>
+        <div class="kpi-val" id="kpi-vram" style="color:var(--warning);">~12.8 GB</div>
+        <div class="kpi-sub" id="kpi-vram-sub">含深度渲染缓冲 ~16.5 GB &lt; 24 GB</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Orin TRT FP16 主环总延迟</div>
+        <div class="kpi-val" id="kpi-lat" style="color:var(--success);">~3.8 ms</div>
+        <div class="kpi-sub">50 Hz (20 ms 预算占用 19%)</div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 1: ARCHITECTURE & TENSOR SPECS ==================== -->
+    <section class="card section-block" data-section="arch">
+      <div class="section-head">
+        <div>
+          <h2>1. BeMimic 全系统拓扑、血统溯源与张量接口规范（基准平台：Unitree G1, J = 29 DoF）</h2>
+          <p class="muted">融合 P-BFM（三维地形感知）+ I-BFM（LOGO 黎曼解耦 / 物体交互 / 倒地自愈干活）+ BeJEPA（球面后继）+ PartyMimic（半隐式 WM + Muon + 零启动）</p>
+        </div>
+        <span class="badge badge-primary">点击架构图任意模块查看详细规格</span>
+      </div>
+
+      <div class="grid g-2-1" style="align-items:start;">
+        <div class="subcard" style="overflow-x:auto;">
+          <svg viewBox="0 0 780 412" style="width:100%; height:auto; min-width:580px; display:block;">
+            <defs>
+              <marker id="arr-fg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--fg)" />
+              </marker>
+              <marker id="arr-pri" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+              </marker>
+              <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning)" />
+              </marker>
+            </defs>
+
+            <!-- Deploy Zone -->
+            <rect x="10" y="10" width="760" height="176" rx="10" fill="var(--card)" stroke="var(--success)" stroke-width="1.3" />
+            <text x="24" y="30" font-size="11.5" font-weight="700" fill="var(--success)">部署热路径（真机 50 Hz 同步闭环，仅 M1 + M2 + M3 + LOGO 对数映射，零 World Model）</text>
+
+            <!-- Train Zone -->
+            <rect x="10" y="202" width="760" height="200" rx="10" fill="var(--card)" stroke="var(--primary)" stroke-dasharray="5,4" stroke-width="1.3" />
+            <text x="24" y="222" font-size="11.5" font-weight="700" fill="var(--primary)">仅训练期网络（M4 ~ M10，单循环零启动 + 倒地不停训 + Step-0 全程融合 BPTT + BFM）</text>
+
+            <!-- M1 -->
+            <g class="arch-node" data-mod="M1">
+              <rect x="24" y="44" width="200" height="126" rx="8" fill="var(--content)" stroke="var(--chart-1)" stroke-width="2" />
+              <text x="36" y="65" font-size="12" font-weight="700" fill="var(--fg)">M1. 环境感知与锚点 E_η</text>
+              <text x="36" y="84" font-size="11" fill="var(--muted)">• 深度 8×18×32 + LiDAR 103D</text>
+              <text x="36" y="100" font-size="11" fill="var(--muted)">• 输出 h^env(128D) + v̂(3D)</text>
+              <text x="36" y="116" font-size="11" fill="var(--muted)">• + ObsZ 头输出 z̃_t (LOGO锚点)</text>
+              <text x="36" y="138" font-size="11" font-weight="700" fill="var(--chart-1)">Base/Large: 0.48 M</text>
+              <text x="36" y="156" font-size="10.5" fill="var(--muted)">AdamW | 感知异步 15~30 Hz</text>
+            </g>
+
+            <!-- M2 -->
+            <g class="arch-node" data-mod="M2">
+              <rect x="252" y="44" width="206" height="126" rx="8" fill="var(--content)" stroke="var(--chart-2)" stroke-width="2" />
+              <text x="264" y="65" font-size="12" font-weight="700" fill="var(--fg)">M2. 任务编码 E_φ + LOGO</text>
+              <text x="264" y="84" font-size="11" fill="var(--muted)">• 输入: 本体160D + 交互槽位27D</text>
+              <text x="264" y="100" font-size="11" fill="var(--muted)">• 严格剥离地形, 投影至 ||z||=16</text>
+              <text x="264" y="116" font-size="11" fill="var(--muted)">• 切空间 LogMap→m_local, m_goal</text>
+              <text x="264" y="138" font-size="11" font-weight="700" fill="var(--chart-2)">Base: 1.28M | Large: 6.77M</text>
+              <text x="264" y="156" font-size="10.5" fill="var(--muted)">低LR AdamW (1e-5→1e-7)</text>
+            </g>
+
+            <!-- M3 -->
+            <g class="arch-node" data-mod="M3">
+              <rect x="486" y="44" width="268" height="126" rx="8" fill="var(--content)" stroke="var(--primary)" stroke-width="2.2" />
+              <text x="498" y="65" font-size="12" font-weight="700" fill="var(--fg)">M3. Actor π_θ (+门控 ref_skip)</text>
+              <text x="498" y="84" font-size="11" fill="var(--muted)">• 分支1(1180D): 本体+环境+交互+误差</text>
+              <text x="498" y="100" font-size="11" fill="var(--muted)">• 分支2(643D): LOGO(m_loc,m_goal)+误差</text>
+              <text x="498" y="116" font-size="11" fill="var(--muted)">• a = Δa + gate(e_tilt)·q_ref/α (倒地释放)</text>
+              <text x="498" y="138" font-size="11" font-weight="700" fill="var(--primary)">Base: 6.23M | Large: 31.34M</text>
+              <text x="498" y="156" font-size="10.5" fill="var(--muted)">Muon (wd=0.1) | Polyak EMA 0.995</text>
+            </g>
+
+            <!-- M4 + M5 -->
+            <g class="arch-node" data-mod="M4">
+              <rect x="24" y="238" width="218" height="150" rx="8" fill="var(--content)" stroke="var(--chart-3)" stroke-width="2" />
+              <text x="36" y="259" font-size="12" font-weight="700" fill="var(--fg)">M4. 半隐式世界模型 f_ω</text>
+              <text x="36" y="278" font-size="11" fill="var(--muted)">• 输入 380D (含27D交互+41D ξ)</text>
+              <text x="36" y="294" font-size="11" fill="var(--muted)">• 输出 Δx+Δs^inter(182D) + d̂(1D)</text>
+              <text x="36" y="310" font-size="11" fill="var(--muted)">• 取消倒地硬终止 (支持爬起演化)</text>
+              <text x="36" y="326" font-size="11" fill="var(--muted)">• 配套 M5 特权地形网 (0.07M)</text>
+              <text x="36" y="349" font-size="11" font-weight="700" fill="var(--chart-3)">Base: 2.68M | Large: 9.56M</text>
+              <text x="36" y="368" font-size="10.5" fill="var(--error)">Muon | 禁慢EMA, wm_guard=5</text>
+            </g>
+
+            <!-- M6 + M7 -->
+            <g class="arch-node" data-mod="M6">
+              <rect x="268" y="238" width="230" height="150" rx="8" fill="var(--content)" stroke="var(--chart-4)" stroke-width="2" />
+              <text x="280" y="259" font-size="12" font-weight="700" fill="var(--fg)">M6. BFM 后继引擎 S_ξ (2×集成)</text>
+              <text x="280" y="278" font-size="11" fill="var(--muted)">• 双流: [z, h^priv](384) + [z, z_g](512)</text>
+              <text x="280" y="294" font-size="11" fill="var(--muted)">• k=0 零误差直通 + λ^k 衰减监督</text>
+              <text x="280" y="310" font-size="11" fill="var(--muted)">• + I-BFM LOGO 4:3 局部/全局正则</text>
+              <text x="280" y="326" font-size="11" fill="var(--muted)">• 配套 M7 腕/根读出头 (0.17M)</text>
+              <text x="280" y="349" font-size="11" font-weight="700" fill="var(--chart-4)">Base: 9.87M | Large: 53.31M</text>
+              <text x="280" y="368" font-size="10.5" fill="var(--muted)">FlatAdam | Target EMA 0.995</text>
+            </g>
+
+            <!-- M8 + M9 + M10 -->
+            <g class="arch-node" data-mod="M9">
+              <rect x="524" y="238" width="230" height="150" rx="8" fill="var(--content)" stroke="var(--warning)" stroke-width="2" />
+              <text x="536" y="259" font-size="12" font-weight="700" fill="var(--fg)">M8~M10. CPR &amp; AUX 评论家簇</text>
+              <text x="536" y="278" font-size="11" fill="var(--muted)">• M8: CPR 判别器 (438D, 含起身先验)</text>
+              <text x="536" y="294" font-size="11" fill="var(--muted)">• M9: CPR 评论家 2× (2.20/9.64M)</text>
+              <text x="536" y="310" font-size="11" fill="var(--muted)">• M10: AUX 安全 2× (2.20/9.64M)</text>
+              <text x="536" y="326" font-size="11" fill="var(--muted)">• 保障倒地起身类人自然 &amp; 硬件安全</text>
+              <text x="536" y="349" font-size="11" font-weight="700" fill="var(--warning)">合计 Base: 4.88M | Large: 21.84M</text>
+              <text x="536" y="368" font-size="10.5" fill="var(--muted)">FlatAdam | Target EMA 0.995</text>
+            </g>
+
+            <!-- Flow Arrows -->
+            <path d="M 224 76 C 300 26, 410 26, 480 70" fill="none" stroke="var(--fg)" stroke-width="1.8" marker-end="url(#arr-fg)" />
+            <line x1="458" y1="107" x2="480" y2="107" stroke="var(--fg)" stroke-width="1.8" marker-end="url(#arr-fg)" />
+
+            <path d="M 552 170 L 552 192 L 132 192 L 132 232" fill="none" stroke="var(--primary)" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-pri)" />
+            <path d="M 590 170 L 590 196 L 383 196 L 383 232" fill="none" stroke="var(--primary)" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-pri)" />
+
+            <line x1="242" y1="313" x2="262" y2="313" stroke="var(--primary)" stroke-width="1.6" marker-end="url(#arr-pri)" />
+            <line x1="498" y1="313" x2="518" y2="313" stroke="var(--primary)" stroke-width="1.6" marker-end="url(#arr-pri)" />
+
+            <path d="M 678 238 L 678 176" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-warn)" />
+            <text x="686" y="214" font-size="10.5" font-weight="700" fill="var(--warning)">∇_θ BPTT+BFM</text>
+          </svg>
+        </div>
+
+        <!-- Inspector -->
+        <div class="subcard" id="mod-inspector" style="display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span id="ins-tag" class="badge badge-deploy">部署热路径 · M3</span>
+            <span class="muted">点击左侧任意模块切换</span>
+          </div>
+          <h3 id="ins-name">M3. 策略网络 Actor π_θ (+门控 ref_skip)</h3>
+          <p id="ins-desc" class="muted" style="line-height:1.6;">
+            双分支融合架构：分支 1 (1180D) 吃本体历史、环境特征、速度和 27D 交互槽位；分支 2 (643D) 吃 I-BFM LOGO 切空间双度量向量 (m_local 256D + m_goal 256D) 与 32D 误差旁路。输出叠姿态门控 ref_skip：站立跟踪时全开零启动提精度，摔倒趴地时自动归零释放起身自由度！
+          </p>
+          <div style="border-top:1px solid var(--card-border); padding-top:8px;">
+            <div class="kv-row"><span class="muted">输入 → 输出</span><span id="ins-io" class="mono" style="font-weight:700;">[1180D, 643D] → 29D</span></div>
+            <div class="kv-row"><span class="muted">Base 参数量</span><span id="ins-pbase" class="mono" style="font-weight:700; color:var(--success);">6,226,461 (6.23 M)</span></div>
+            <div class="kv-row"><span class="muted">Large 参数量</span><span id="ins-plarge" class="mono" style="font-weight:700; color:var(--primary);">31,339,549 (31.34 M)</span></div>
+            <div class="kv-row"><span class="muted">优化器路由</span><span id="ins-opt" class="mono">Muon (wd=0.1, 含首尾层)</span></div>
+            <div class="kv-row"><span class="muted">EMA 平滑</span><span id="ins-ema" class="mono">Polyak EMA (0.995)</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NEW: Lineage (P-BFM vs I-BFM) & 3 Fall-Recovery Upgrades -->
+      <div class="grid g-2" style="margin-top:16px;">
+        <div class="subcard">
+          <h3 style="margin-bottom:8px; color:var(--primary);">思想血统溯源：P-BFM 与 I-BFM 如何无冲突融合？</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>思想源流</th><th>在 BeMimic 中的核心落地</th><th>解决的关键痛点</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>P-BFM</strong><br><span class="muted">三维地形感知</span></td>
+                  <td>① M2 剥离地形、M3/M6 感知地形的<strong>非对称解耦</strong>；<br>② M1 8帧 18×32 CNN+GRU + <code>sg[v̂]</code> 速度头；<br>③ M10 <strong>6 维物理安全惩罚</strong>（含踢台阶 <code>c_stumble</code>）；<br>④ 显式根位姿误差旁路（呼应 ERI）</td>
+                  <td>免楼梯演示跨地形涌现、防真机深度噪点/测速漂移、防障碍前原地踏步与绊倒</td>
+                </tr>
+                <tr>
+                  <td><strong>I-BFM</strong><br><span class="muted">交互与倒地自愈</span></td>
+                  <td>① <strong>全状态流形倒地自愈</strong>（89.3% 摔倒恢复干活机理）；<br>② <strong>LOGO 黎曼超球面对数映射</strong>解耦局部接触与全局目标；<br>③ <strong>27D 物体+接触零填充槽位</strong> <code>s^inter</code> 兼容搬物干活；<br>④ M8/M9 CPR + M10 AUX 三元复合正则 + 自适应缩放</td>
+                  <td>解决无参考轨迹的倒地起身、防多步平均抹杀撑地/抓取微接触、实现 50Hz 零延迟摔倒续干活</td>
+                </tr>
+                <tr>
+                  <td><strong>BeJEPA &amp; PartyMimic</strong><br><span class="muted">可微加速引擎</span></td>
+                  <td>M4 半隐式 WM + Step-0 密集后继 M6 + Muon + 三路 EMA + 单循环零启动</td>
+                  <td>把 Model-Free 数百小时训练压至单卡分钟级，推理单次前向 &lt;5 ms 消除滞后</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="subcard" style="display:flex; flex-direction:column; gap:9px;">
+          <h3 style="color:var(--success);">解锁“倒地也能继续干活”的三大 I-BFM 必改工程机制</h3>
+          <div class="card" style="padding:10px 12px; box-shadow:none; border-color:var(--chart-2);">
+            <div style="font-size:12.5px; font-weight:700; color:var(--chart-2);">① LOGO 黎曼超球面切空间解耦（I-BFM 消融：51.0% → 94.3%）</div>
+            <p class="muted" style="margin-top:4px;">不直接平均未来 H 步，而是用球面对数映射 <code>m(z★) = Log_{z_cur}(z★) = r·θ·v/||v||</code> 分别计算单步局部撑地/触碰意图 <code>m_local = Log(z_{t+1})</code> 与长程站立/搬运目标 <code>m_goal = Log(z_{t+H})</code>，再辅以 I-BFM 的 <strong>4:3 局部/全局残差正则</strong>，彻底消除“撑地手势”与“最终站姿”的向量抵消！</p>
+          </div>
+          <div class="card" style="padding:10px 12px; box-shadow:none; border-color:var(--chart-4);">
+            <div style="font-size:12.5px; font-weight:700; color:var(--chart-4);">② 零填充物体-接触耦合槽位 s^inter (27D)</div>
+            <p class="muted" style="margin-top:4px;">在状态与任务输入中预留 <code>s^obj (19D: 相对6D位姿/速度/到目标位移 + obj_present)</code> 与 <code>s^con (8D: 双手接触标志 + 手掌到物体向量)</code>。纯运动/爬楼数据全置 0，搬箱/推物数据填实值，单脑统一移动与交互！</p>
+          </div>
+          <div class="card" style="padding:10px 12px; box-shadow:none; border-color:var(--warning);">
+            <div style="font-size:12.5px; font-weight:700; color:var(--warning);">③ 取消倒地硬终止 + 姿态门控 ref_skip（防机制打架！）</div>
+            <p class="muted" style="margin-top:4px;">• <strong>倒地不停训</strong>：关闭普通跌倒重置（仅极端穿模/NaN 终止），叠加 <strong>25% 地面躺卧初始化 + 随机 2000N 击倒扰动</strong>（击倒瞬间不进 WM 拟合窗口防速度跳变污染 f_ω）；<br>• <strong>门控 ref_skip</strong>：<code>a_t = Δa_t + exp(−e_tilt²/0.5²)·q_ref/α</code>，正常跟踪时全开提精度，摔倒趴地瞬间门控归零释放自由度让 Actor 自主撑地爬起！</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Canonical Tensor Specification Table -->
+      <div class="subcard" style="margin-top:16px;">
+        <h3 style="margin-bottom:10px;">全系统统一张量接口规格表（Unitree G1 29-DoF 基准，含 I-BFM 交互槽位与 LOGO 切空间）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>张量符号与名称</th>
+                <th>精确维度</th>
+                <th>组成物理量逐项拆解</th>
+                <th>坐标系语义</th>
+                <th>消费模块</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>本体观测历史</strong> <code>o_{t-9:t}^p</code></td>
+                <td class="num"><strong>990D</strong><br><span class="muted">(10 × 99)</span></td>
+                <td>关节偏移 q−q<sub>0</sub> (29) + 关节角速度 q̇ (29) + 机体系角速度 ω<sub>b</sub> (3) + 投影重力 g<sub>b</sub> (3) + 上拍动作 a<sub>t-1</sub> (29) + 相对参考根姿态 6D <code>rel</code> (6)</td>
+                <td>机体系 / 相对航向（纯板载编码器+IMU）</td>
+                <td>M1, M3 (部署+训练)</td>
+              </tr>
+              <tr>
+                <td><strong>耦合交互槽位</strong> <code>s_t^inter</code><br><span class="badge badge-warn">I-BFM 新增</span></td>
+                <td class="num"><strong>27D</strong><br><span class="muted">(19 + 8)</span></td>
+                <td><code>s^obj (19D)</code>: 物体相对骨盆 3D 位置(3)+6D旋转(6)+线/角速度(6)+到目标位移(3)+存在位 <code>obj_present</code>(1)；<code>s^con (8D)</code>: 左右手接触标志(2)+掌到物体相对向量(6)。纯运动数据时全置 0</td>
+                <td>机器人骨盆航向对齐局部系</td>
+                <td>M1, M2, M3, M4, M8~M10</td>
+              </tr>
+              <tr>
+                <td><strong>LOGO 切空间双度量</strong> <code>m_loc, m_goal</code><br><span class="badge badge-warn">I-BFM 新增</span></td>
+                <td class="num"><strong>2 × 256D</strong><br><span class="muted">(512D)</span></td>
+                <td>以当前球面状态 <code>z̃_t</code>(部署由 M1 ObsZ 预测) 为锚点，对单步目标 <code>z_{t+1}</code> 与长程目标 <code>z_{t+H}</code> 做球面对数映射 <code>Log_{z̃_t}(z★)</code>（单帧输入时两者自动退化相等）</td>
+                <td>超球面切空间 T<sub>z̃_t</sub>S<sup>255</sup></td>
+                <td>M3 Actor (部署+训练)</td>
+              </tr>
+              <tr>
+                <td><strong>显式有界误差旁路</strong> <code>e_t^err</code></td>
+                <td class="num"><strong>32D</strong><br><span class="muted">(仅最新1帧)</span></td>
+                <td>双腕/双踝相对位置误差 (12) + 姿态 so3_log 误差 (12) + 头部姿态误差 (3) + 有界全局根误差 d<sub>max</sub>tanh(Δρ/d<sub>max</sub>) (4) + 1-bit Global 门控 (1)</td>
+                <td>骨盆水平航向系（绕过编码器直通解码器！）</td>
+                <td>M3 (部署+训练)</td>
+              </tr>
+              <tr>
+                <td><strong>外感观测</strong> <code>D_t, L_t</code></td>
+                <td class="num"><strong>8×18×32</strong><br>+ <strong>103D</strong></td>
+                <td>深度流：8 帧 18×32 裁剪 uint8 深度图 (隔5帧抽1帧, 0.7s)；LiDAR 流：局部 11×9 高程点 (99) + FAST-LIO 世界锚定位姿 ρ̂ (4)</td>
+                <td>相机光轴 / 机体系高程 + 世界锚点</td>
+                <td>M1 (异步 15~30 Hz)</td>
+              </tr>
+              <tr>
+                <td><strong>参考任务状态</strong> <code>x_t^ref</code></td>
+                <td class="num"><strong>187D / 帧</strong><br><span class="muted">(160 + 27)</span></td>
+                <td>本体任务状态 160D (局部根高/姿态/速度 + 关节角/速度 + 14连杆 + 可选世界 ρ + 模式位) + 耦合交互目标槽位 <code>s_ref^inter</code> (27D)；<strong>严格不含任何地形</strong></td>
+                <td>地形无关本体-物体联合运动学</td>
+                <td>M2 (部署+训练)</td>
+              </tr>
+              <tr>
+                <td><strong>WM 物理状态</strong> <code>[x_t, s_t^inter]</code></td>
+                <td class="num"><strong>182D</strong><br><span class="muted">(155 + 27)</span></td>
+                <td>155D 局部本体运动学（<strong>严禁含世界 x<sup>W</sup>, y<sup>W</sup>, ψ<sup>W</sup></strong>）+ 27D 物体与手-物接触动态；世界位姿由局部增量经解析刚体变换 Φ<sub>F_t</sub><sup>−1</sup> 可微积分</td>
+                <td>严格局部 SE(2) 不变系</td>
+                <td>M4, M8, M9, M10 (仅训练)</td>
+              </tr>
+              <tr>
+                <td><strong>特权地形 &amp; 物理上下文</strong> <code>m_t, ξ</code></td>
+                <td class="num"><strong>99D</strong> + <strong>41D</strong></td>
+                <td><code>m_t</code>: 11×9 可微双线性高程扫描；<code>ξ</code>: 地面摩擦(1)+关节零偏(29)+质心偏移(3)+腕部隐形负载(2)+PD缩放(1)+<strong>物体质量/摩擦/3D尺寸(5)</strong></td>
+                <td>机器人航向对齐局部系</td>
+                <td>M4, M5 (仅训练)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 2: COMPLETE 10-MODULE DESIGN & EXACT PARAMS ==================== -->
+    <section class="card section-block" data-section="nets">
+      <div class="section-head">
+        <div>
+          <h2>2. 全量 10 大网络模块具体结构与精确参数量核算</h2>
+          <p class="muted">全部参数量经 Python 逐层精确计入（含 Linear 权重/偏置、Conv2d、GRU 三门控及 LayerNorm γ/β）；右上角可切换 Base / Large 实时对比</p>
+        </div>
+        <span class="badge badge-success" id="profile-label">当前高亮配置：BeMimic-Base (单卡 RTX 4090)</span>
+      </div>
+
+      <!-- Visual Parameter & VRAM Allocation Bars -->
+      <div class="grid g-2" style="margin-bottom:16px;">
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h3>训练期参数分布占比（共 <span id="bar-total-p" class="mono">25.66 M</span>）</h3>
+            <span class="muted" id="bar-deploy-pct">部署热路径占 31.1%</span>
+          </div>
+          <div class="bar-track" id="param-bar" style="height:14px; margin-bottom:10px;"></div>
+          <div class="grid g-3" id="param-legend" style="gap:6px; font-size:12px;"></div>
+        </div>
+
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h3>单卡训练显存占用拆解（共 <span id="bar-total-vram" class="mono">~12.8 GB</span>）</h3>
+            <span class="muted" id="bar-gpu-rec">RTX 4090 (24 GB) 充裕</span>
+          </div>
+          <div class="bar-track" id="vram-bar" style="height:14px; margin-bottom:10px;"></div>
+          <div class="grid g-2" id="vram-legend" style="gap:6px; font-size:12px;"></div>
+        </div>
+      </div>
+
+      <!-- Master 10-Module Table -->
+      <div class="table-wrap subcard" style="padding:10px 12px; margin-bottom:18px;">
+        <table>
+          <thead>
+            <tr>
+              <th>模块</th>
+              <th>阶段</th>
+              <th>核心作用（一句话直解）</th>
+              <th>精确输入 → 精确输出</th>
+              <th>网络拓扑（Base / Large）</th>
+              <th class="num">Base 参数</th>
+              <th class="num">Large 参数</th>
+              <th>优化器 &amp; EMA</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>M1. 环境感知与锚点头</strong><br><span class="mono muted">E_η^env + E_η^vel + E_η^obs</span></td>
+              <td><span class="badge badge-deploy">部署+训练</span></td>
+              <td><strong>真机眼睛、测速器与 LOGO 锚点</strong>：把深度/LiDAR 译成 128D 地形特征 + 3D 线速度，并用轻量 <code>ObsZ</code> 头预测当前球面坐标 z̃_t 供部署期 LOGO 使用。</td>
+              <td class="mono">Depth 8×18×32<br>+ LiDAR 103D<br>+ o_t^p 99D + s^inter 27D<br>→ h^env 128D<br>+ v̂ 3D + z̃_t 256D</td>
+              <td>3层CNN + GRU(128) + LiDAR MLP(103→128→128) + 融合(256→128) + 速度头(227→256→128→3) + <strong>ObsZ头(254→256→256)</strong></td>
+              <td class="num"><strong>475,779</strong><br><span class="muted">0.48 M</span></td>
+              <td class="num"><strong>475,779</strong><br><span class="muted">0.48 M</span></td>
+              <td>AdamW (3e-4)<br><span class="muted">可选轻EMA 0.99</span></td>
+            </tr>
+            <tr>
+              <td><strong>M2. 球面任务编码器</strong><br><span class="mono muted">E_φ (+LOGO 对数映射)</span></td>
+              <td><span class="badge badge-deploy">部署+训练</span></td>
+              <td><strong>地形无关意图翻译官</strong>：把本体+物体交互目标压到半径 16 超球面，经 <strong>LOGO 球面对数映射</strong>解耦单步局部接触与长程全局目标。</td>
+              <td class="mono">x_ref 187D/帧<br>(本体160+交互27,<br>严格不含地形)<br>→ z 256D<br>→ m_loc, m_goal</td>
+              <td>Pre-LN ResMLP (Mish):<br>Base: <code>187→512 + 4×Res(512) → 256</code><br>Large: <code>187→1024 + 6×Res(1024) → 256</code><br>末端 ℓ<sub>2</sub> 归一化 + 解析 <code>LogMap</code> (0参数)</td>
+              <td class="num"><strong>1,284,352</strong><br><span class="muted">1.28 M</span></td>
+              <td class="num"><strong>6,768,896</strong><br><span class="muted">6.77 M</span></td>
+              <td><strong>低LR AdamW</strong><br><span class="muted">1e-5→1e-7, 无EMA</span></td>
+            </tr>
+            <tr>
+              <td><strong>M3. 策略网络 Actor</strong><br><span class="mono muted">π_θ (+门控 ref_skip)</span></td>
+              <td><span class="badge badge-deploy">部署+训练</span></td>
+              <td><strong>50 Hz 运动与交互小脑</strong>：融合本体、环境、交互槽位、LOGO 双切空间度量与误差旁路；带<strong>姿态门控 ref_skip</strong> 倒地自动释放起身。</td>
+              <td class="mono">分支1: 1180D<br>分支2: 643D<br>→ 残差 Δa_t 29D<br>(+gate·q_ref/α)</td>
+              <td>双分支融合 + Pre-LN ResMLP (Mish):<br>Base: <code>[512,512]→1024 + 4×Res(1024)→29</code><br>Large: <code>[1024,1024]→2048 + 6×Res(2048)→29</code></td>
+              <td class="num"><strong>6,226,461</strong><br><span class="muted">6.23 M</span></td>
+              <td class="num"><strong>31,339,549</strong><br><span class="muted">31.34 M</span></td>
+              <td><strong>Muon (wd=0.1)</strong><br><span style="color:var(--success);">Polyak EMA 0.995</span></td>
+            </tr>
+            <tr>
+              <td><strong>M4. 半隐式世界模型</strong><br><span class="mono muted">f_ω + d_ω</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>可微高速物理引擎代理</strong>：同时推演本体与物体接触演化（<strong>取消倒地硬终止</strong>），支持从趴地状态完整 BPTT 演化至自主爬起干活。</td>
+              <td class="mono">[x 155, s^inter 27,<br>a 58, m 99, ξ 41]<br>=380D → Δ 182D<br>+ 极端终止 d̂ 1D</td>
+              <td>3层 SiLU+LN MLP + 梯形漂移 w=0.625:<br>Base: <code>380→1024→1024→1024 → (182, 1)</code><br>Large: <code>380→2048→2048→2048 → (182, 1)</code></td>
+              <td class="num"><strong>2,683,063</strong><br><span class="muted">2.68 M</span></td>
+              <td class="num"><strong>9,560,247</strong><br><span class="muted">9.56 M</span></td>
+              <td><strong>Muon (wd=0.1)</strong><br><span style="color:var(--error);">禁慢EMA, guard=5</span></td>
+            </tr>
+            <tr>
+              <td><strong>M5. 特权地形编码器</strong><br><span class="mono muted">E_ω^priv</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>上帝视角压缩器 &amp; 视觉老师</strong>：将精确地形、真速度与含物体质量/摩擦在内的 41D 物理参数压成 128D 特征，喂给 M6/M9/M10 并蒸馏 M1。</td>
+              <td class="mono">[高程 m 99,<br>真速度 v 3,<br>物理 ξ 41]=143D<br>→ h^priv 128D</td>
+              <td>2层 SiLU+LN MLP:<br><code>143 → 256 → 128</code></td>
+              <td class="num"><strong>70,528</strong><br><span class="muted">0.07 M</span></td>
+              <td class="num"><strong>70,528</strong><br><span class="muted">0.07 M</span></td>
+              <td>FlatAdam (3e-4)<br><span class="muted">无 EMA</span></td>
+            </tr>
+            <tr>
+              <td><strong>M6. BFM 后继预测器</strong><br><span class="mono muted">S_ξ (2×悲观集成)</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>BFM 长程战略大脑（核心！）</strong>：预测无穷步后继状态重心，从 k=0 驱动倒地爬起、跨障与重新找回物体，叠加 <strong>LOGO 4:3 局部/全局正则</strong>。</td>
+              <td class="mono">流1: [z,h^priv] 384D<br>流2: [z,z_g] 512D<br>→ 未来重心 z_sf<br>256D (×2集成)</td>
+              <td>2成员双流 Pre-LN ResMLP (Mish):<br>Base: <code>[512,512]→1024 + 4×Res(1024)→256 (×2)</code><br>Large: <code>[1024,1024]→2048 + 6×Res(2048)→256 (×2)</code></td>
+              <td class="num"><strong>9,865,728</strong><br><span class="muted">9.87 M</span></td>
+              <td class="num"><strong>53,309,952</strong><br><span class="muted">53.31 M</span></td>
+              <td>FlatAdam (3e-4)<br><span style="color:var(--primary);">Target EMA 0.995</span></td>
+            </tr>
+            <tr>
+              <td><strong>M7. 几何读出头</strong><br><span class="mono muted">H_ζ^w + H_ζ^ρ</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>手腕与全局位姿细节放大镜</strong>：强迫 M2 的 256D 球面潜变量保留轻巧但对撑地、抓取至关重要的 30D 手腕位姿与 4D 世界根位姿。</td>
+              <td class="mono">z_t 256D<br>→ 腕部几何 30D<br>+ 世界根位姿 4D</td>
+              <td>腕部头：<code>256→256→256→30</code> (反传E_φ)<br>根位姿头：<code>sg[256]→128→4</code> (仅监控)</td>
+              <td class="num"><strong>173,986</strong><br><span class="muted">0.17 M</span></td>
+              <td class="num"><strong>173,986</strong><br><span class="muted">0.17 M</span></td>
+              <td>FlatAdam (3e-4)<br><span class="muted">无 EMA</span></td>
+            </tr>
+            <tr>
+              <td><strong>M8. CPR 判别器</strong><br><span class="mono muted">D_χ (含倒地起身先验)</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>类人体态风格质检员（倒地起身刚需！）</strong>：混入平地、起身与交互动捕正样本，防止 BFM 自由爬起/搬物时涌现反关节怪异动作。</td>
+              <td class="mono">[x 155, s^inter 27,<br>意图 z 256]=438D<br>→ 真伪 logit 1D<br>(→ r_CPR 奖励)</td>
+              <td>LN+SiLU MLP (带 WGAN-GP λ=10):<br>Base: <code>438→512→512→1</code><br>Large: <code>438→1024→1024→1024→1</code></td>
+              <td class="num"><strong>489,985</strong><br><span class="muted">0.49 M</span></td>
+              <td class="num"><strong>2,555,905</strong><br><span class="muted">2.56 M</span></td>
+              <td>FlatAdam (3e-4)<br><span class="muted">无 EMA</span></td>
+            </tr>
+            <tr>
+              <td><strong>M9. CPR 先验评论家</strong><br><span class="mono muted">Q_CPR (2×集成)</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>长程起身/交互风格积分器</strong>：把 M8 单步风格分 r_CPR 积分到 3~5 秒完整倒地起身全流程，以 0.005 极小权重温柔塑形动作。</td>
+              <td class="mono">[x 155, s^inter 27,<br>h^priv 128, a 29,<br>z_g 256]=595D<br>→ 标量 1D (×2)</td>
+              <td>2成员 Pre-LN ResMLP + <code>v_clip_raw</code>:<br>Base: <code>595→512 + 3×Res(512)→1 (×2)</code><br>Large: <code>595→1024 + 4×Res(1024)→1 (×2)</code></td>
+              <td class="num"><strong>2,197,506</strong><br><span class="muted">2.20 M</span></td>
+              <td class="num"><strong>9,644,034</strong><br><span class="muted">9.64 M</span></td>
+              <td>FlatAdam (3e-4)<br><span style="color:var(--primary);">Target EMA 0.995</span></td>
+            </tr>
+            <tr>
+              <td><strong>M10. AUX 安全评论家</strong><br><span class="mono muted">Q_AUX (2×集成)</span></td>
+              <td><span class="badge badge-train">仅训练</span></td>
+              <td><strong>真机硬件与防绊倒保镖</strong>：将 6 维物理安全惩罚（抖动/限位/摔倒冲击缓冲/打滑/崴脚/踢台阶绊倒）积分成长远安全价值。</td>
+              <td class="mono">[x 155, s^inter 27,<br>h^priv 128, a 29,<br>z_g 256]=595D<br>→ 标量 1D (×2)</td>
+              <td>同 M9 拓扑 + 6维物理惩罚标准差归一 + <code>v_clip_raw</code> + <code>v_guard=5</code></td>
+              <td class="num"><strong>2,197,506</strong><br><span class="muted">2.20 M</span></td>
+              <td class="num"><strong>9,644,034</strong><br><span class="muted">9.64 M</span></td>
+              <td>FlatAdam (3e-4)<br><span style="color:var(--primary);">Target EMA 0.995</span></td>
+            </tr>
+            <tr style="background:var(--accent); font-weight:700;">
+              <td colspan="5">小计 ①：真机部署热路径总参数（M1 + M2 + M3）</td>
+              <td class="num" style="color:var(--success);">7,986,592 (7.99 M)</td>
+              <td class="num" style="color:var(--success);">38,584,224 (38.58 M)</td>
+              <td class="mono">FP16: 16.0 / 77.2 MB</td>
+            </tr>
+            <tr style="background:var(--accent); font-weight:700;">
+              <td colspan="5">小计 ②：训练期全部可训练参数（M1 ~ M10）+ 无梯度 EMA 影子参数</td>
+              <td class="num" style="color:var(--primary);">25.66 M (+20.49M EMA)</td>
+              <td class="num" style="color:var(--primary);">123.54 M (+103.94M EMA)</td>
+              <td class="mono">VRAM: ~12.8 / ~21.3 GB</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Detailed 10-Module Individual Deep-Dive Cards -->
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <div>
+          <h3>逐模块精讲手册（M1 ~ M10 完整输入、输出、核心作用、缺失后果与训练 Loss）</h3>
+          <p class="muted">重点拆解每个网络“吃什么、吐什么、干嘛用、删掉会怎样、拿什么 Loss 训”</p>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button id="expand-all-mods" class="btn">全部展开</button>
+          <button id="collapse-all-mods" class="btn">全部折叠</button>
+        </div>
+      </div>
+
+      <div class="grid g-2" id="mod-cards-grid">
+        <!-- M1 -->
+        <details open class="mod-detail-card">
+          <summary>
+            <span><strong>M1. 环境感知与 LOGO 锚点编码器</strong> <span class="mono muted">(E_η^env + E_η^vel + E_η^obs · 0.48 M)</span></span>
+            <span class="badge badge-deploy">部署异步 15~30 Hz</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入：</strong><br>• 深度视觉流：最近 8 帧 <code>1×18×32</code> 裁剪 uint8 深度图（隔 5 帧采 1 帧，跨 0.7 s）；<br>• LiDAR 流 (103D)：机体系局部 <code>11×9 = 99</code> 点高程 + FAST-LIO 世界锚定位姿 <code>ρ̂</code> (4D)；<br>• 速度头吃 <code>[o_t^p 99D, h^env 128D]</code>；新增 <code>ObsZ</code> 头吃 <code>[o_t^p 99D, h^env 128D, s^inter 27D] = 254D</code>。</div>
+            <div><strong>② 精确输出与去向：</strong><br>• <code>h_t^env (128D)</code> → <strong>M3 Actor</strong>；<code>v̂_t^yaw (3D)</code> → <strong>sg[v̂] 送 M3</strong>；<br>• <code>z̃_t ∈ S^{255} (256D)</code>：部署期当前球面状态估计 → <strong>作为 LOGO 对数映射锚点（零特权泄漏！）</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>集 P-BFM 视觉测速与 BeJEPA 历史蒸馏于一体，既让真机看清台阶障碍，又在无特权状态下提供精准的当前球面坐标 z̃_t 支撑 LOGO 算子。<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>机器人变盲视且部署期无法计算 LOGO 切空间向量，打滑时测速严重漂移。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">Depth→CNN+GRU(128)</span><span class="layer-arrow">⊕</span>
+                <span class="layer-box">LiDAR→MLP(128)</span><span class="layer-arrow">→</span>
+                <span class="layer-box">h^env(128) + Vel(3) + ObsZ(256)</span>
+              </div>
+              <code>L_perc = ||h_t^env − sg[h_t^priv]||² + ||v̂_t^yaw − v_t^sim||² + ||z̃_t − sg[E_φ(x_t^task)]||²</code>（配 25% 模态 Dropout）。
+            </div>
+          </div>
+        </details>
+
+        <!-- M2 -->
+        <details open class="mod-detail-card">
+          <summary>
+            <span><strong>M2. 地形无关任务编码器 + LOGO</strong> <span class="mono muted">(E_φ · 1.28M / 6.77M)</span></span>
+            <span class="badge badge-deploy">部署同步 50 Hz</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入：</strong>1 帧或 H 帧参考目标状态 <code>x_{t+k}^ref (187D/帧)</code> = 本体任务态 (160D) + I-BFM 耦合交互槽位 <code>s_ref^inter</code> (27D，纯运动数据时置 0)。<strong>严格不含任何地形/视觉输入！</strong></div>
+            <div><strong>② 精确输出与去向：</strong>超球面编码 <code>z_local = E_φ(x_{t+1}^ref)</code> 与 <code>z_goal = E_φ(x_{t+H}^ref)</code>（模长 √256=16），再经 0 参数解析 <strong>LOGO 球面对数映射</strong>生成切空间双度量 <code>m_local, m_goal (2×256D)</code> → <strong>送给 M3 Actor</strong>；z_t 同时送 M6/M7/M8/M9/M10。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>融合 P-BFM 地形剥离与 I-BFM LOGO 解耦：平地动作意图跨楼梯一致，同时让“下一帧撑地/抓箱微接触”与“长程站立/搬运终点”在切空间内正交共存、绝不平均糊掉。<br>• <span style="color:var(--error);"><strong>删掉 LOGO 或 M2 后果：</strong>I-BFM 消融证实去 LOGO 交互成功率从 94.3% 暴跌至 51.0%；去 M2 则失去零样本目标到达与跨地形意图统一。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">x_ref[187]</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Lin→512/1024 + 4/6×Res</span><span class="layer-arrow">→</span>
+                <span class="layer-box">ℓ₂Norm(16)</span><span class="layer-arrow">→</span>
+                <span class="layer-box">LogMap→(m_loc, m_goal)</span>
+              </div>
+              <code>L_repr = λ_D·L_D + L_S + 1e-4·L_orth + 0.05·L_wrist</code>；低 LR AdamW (1e-5→1e-7) 慢变锚定。
+            </div>
+          </div>
+        </details>
+
+        <!-- M3 -->
+        <details open class="mod-detail-card">
+          <summary>
+            <span><strong>M3. 策略网络 Actor (+门控 ref_skip)</strong> <span class="mono muted">(π_θ · 6.23M / 31.34M)</span></span>
+            <span class="badge badge-deploy">部署同步 50 Hz</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入（双分支）：</strong><br>• 环境-本体-交互分支 (1180D)：10帧本体历史 <code>o_{t-9:t}^p</code>(990) + 环境特征 <code>h^env</code>(128) + 速度 <code>sg[v̂]</code>(3) + 耦合交互槽位 <code>s^inter</code>(27) + 误差旁路 <code>e_t^err</code>(32)；<br>• 任务-LOGO 分支 (643D)：当前本体 <code>o_t^p</code>(99) + LOGO 双切空间度量 <code>[m_local 256, m_goal 256]</code>(512) + 误差旁路 <code>e_t^err</code>(32)。</div>
+            <div><strong>② 精确输出与去向：</strong>29 维关节目标残差 <code>Δa_t ∈ R^29</code>，叠加<strong>姿态门控残差直连</strong> <code>a_t = clip(Δa_t + exp(−e_tilt²/0.5²)·q_ref/α)</code> → <strong>50 Hz 驱动底层 PD 电机 / 训练期进 M4</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>50 Hz 单次前向执行器。正常站立时 <code>gate≈1</code> 享受 <code>ref_skip</code> 零启动与毫米级精度；被推倒趴地瞬间 <code>gate→0</code> 自动释放直立参考拉扯，无缝切换为撑地起身与重新搬物。<br>• <span style="color:var(--error);"><strong>不加门控后果：</strong>趴在地上时硬叠加站立参考关节角会导致剧烈动作跳变，严重阻碍倒地自愈！</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">Env+Obj[1180]→W_b</span><span class="layer-arrow">⊕</span>
+                <span class="layer-box">LOGO[643]→W_b</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Lin→W + N×Res(W)</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Δa[29]+gate·ref_skip</span>
+              </div>
+              Step-0 混合目标 + I-BFM LOGO 4:3 残差正则 + CPR/AUX + SIL（Muon 优化 + Polyak EMA 0.995）。
+            </div>
+          </div>
+        </details>
+
+        <!-- M4 -->
+        <details open class="mod-detail-card">
+          <summary>
+            <span><strong>M4. 半隐式结构化世界模型</strong> <span class="mono muted">(f_ω + d_ω · 2.68M / 9.56M)</span></span>
+            <span class="badge badge-train">仅训练 · Muon</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入 (380D)：</strong>局部系本体物理状态 <code>x_t</code>(155D) + 耦合交互槽位 <code>s_t^inter</code>(27D) + 延迟双动作 <code>(a_t, a_{t-1})</code>(58D) + 11×9 地形高程 <code>m_t</code>(99D) + 物理上下文 <code>ξ</code>(41D，含物体质量/摩擦/尺寸)。</div>
+            <div><strong>② 精确输出与去向：</strong><br>• <code>[Δx, Δs^inter] (182D)</code>：叠加半隐式梯形漂移 (w=0.625) 推演本体与物体下一状态并解析积分世界位姿 <code>ρ̂_{t+1}</code>；<br>• <code>d̂_t ∈ [0,1] (1D)</code>：<strong>取消普通倒地硬终止</strong>，仅在极端穿模/NaN 置 1，允许趴地轨迹完整 BPTT 演化至起身！</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>可微高速刚体+物体接触代理，支持 GPU 内 H=16 步解析梯度传播，把训练耗时压缩百倍。<br>• <span style="color:var(--error);"><strong>未取消倒地终止后果：</strong>一摔倒回合立刻结束，机器人永远学不会从地面爬起并继续干活！（注意：2000N 外力击倒的那一拍标记为不可微断点，不进 WM k=8 拟合窗口）。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">In[380]</span><span class="layer-arrow">→</span>
+                <span class="layer-box">3×(Lin(1024/2048)+LN+SiLU)</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Δ[182] &amp; Sigmoid d̂[1]</span>
+              </div>
+              <code>k=8</code> 步自回归 MSE + 极端终止 BCE + 50% 物理镜像 + <code>wm_guard=5</code>（<strong>严禁慢速 EMA</strong>）。
+            </div>
+          </div>
+        </details>
+
+        <!-- M5 -->
+        <details open class="mod-detail-card" style="border-color:var(--primary);">
+          <summary>
+            <span><strong>M5. 特权地形与物理编码器</strong> <span class="mono muted">(E_ω^priv · 0.07 M)</span></span>
+            <span class="badge badge-train">仅训练 · 视觉老师 &amp; 压缩器</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入 (143D，仿真上帝视角)：</strong><code>11×9 = 99</code> 点精确高程 <code>m_t</code>(99D) + 真根速度 <code>v_t^sim</code>(3D) + 物理上下文 <code>ξ</code>(41D：地面摩擦、零偏、质心、腕负重、PD 缩放、物体质量/摩擦/3D 尺寸)。</div>
+            <div><strong>② 精确输出与去向：</strong>128D 干净特权环境表征 <code>h_t^priv</code> → ① 喂给 <strong>M6、M9、M10</strong>；② 作为教师标签蒸馏 <strong>M1（深度/LiDAR 编码器）</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>让 BFM 和评论家先在无噪完美地形与已知物体质量下飞速学透物理，再把 128D 标准答案手把手蒸馏教给真机传感器 M1。<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>M1 失去蒸馏靶子，深度和 LiDAR 靠稀疏 RL 极难学会看台阶，真机变瞎。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">[m 99, v 3, ξ 41]=143</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Lin(143→256)+LN+SiLU</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Lin(256→128)+LN+SiLU</span><span class="layer-arrow">→</span>
+                <span class="layer-box">h^priv[128]</span>
+              </div>
+              随 M6 (L_S) + M9/M10 联合反传更新（仅 7.05 万参数）。
+            </div>
+          </div>
+        </details>
+
+        <!-- M6 -->
+        <details open class="mod-detail-card" style="border-color:var(--primary);">
+          <summary>
+            <span><strong>M6. Step-0 BFM 后继预测器</strong> <span class="mono muted">(S_ξ · 2×集成 · 9.87M / 53.31M)</span></span>
+            <span class="badge badge-train">仅训练 · 核心 BFM 引擎</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入（双流，不含动作）：</strong>流 1 <code>[z_t 256, h^priv 128] = 384D</code>；流 2 <code>[z_t 256, z_g 256] = 512D</code>（因为 z_t 已经由 M2 联合编码了本体与物体接触状态，故维度保持极简不变）。</div>
+            <div><strong>② 精确输出与去向：</strong>2 个成员各输出 256D 未来折扣状态重心 <code>z_sf^(1,2)</code>，与 <code>z_g</code> 内积经悲观聚合得 <code>Q_BFM^-</code> → <strong>k=0..H−1 全程向 M3 反传长程梯度，并支持 I-BFM LOGO 4:3 局部/全局评估</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>系统的长程战略大脑，赋予机器人被踢倒后“爬起 → 转向 → 重新找到箱子 → 搬到终点”的全程流形连通性。<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>BFM 核心消失，倒地或脱手后系统卡死在 0.32s 短视窗口内无法自救。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">[z,h^priv]384→W_s/2</span><span class="layer-arrow">⊕</span>
+                <span class="layer-box">[z,z_g]512→W_s/2</span><span class="layer-arrow">→</span>
+                <span class="layer-box">4/6×Res(W_s)</span><span class="layer-arrow">→</span>
+                <span class="layer-box">z_sf[256] (×2)</span>
+              </div>
+              纯状态 TD <code>L_S</code> + <code>v_guard=5</code> + Target EMA (0.995)。
+            </div>
+          </div>
+        </details>
+
+        <!-- M7 -->
+        <details open class="mod-detail-card" style="border-color:var(--primary);">
+          <summary>
+            <span><strong>M7. 辅助几何读出头</strong> <span class="mono muted">(H_ζ^w 腕部 + H_ζ^ρ 根位姿 · 0.17 M)</span></span>
+            <span class="badge badge-train">仅训练 · 末端细节放大镜</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入：</strong>M2 球面潜状态 <code>z_t (256D)</code>（腕部头反传 M2；根位姿头加 <code>sg[z_t]</code> 不干扰 M2）。</div>
+            <div><strong>② 精确输出与去向：</strong>双腕 30D 精细几何（相对位置 6 + 6D 旋转 12 + 线/角速度 12）+ 世界根位姿 4D。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>强迫球面潜空间记住质量很轻但对<strong>倒地撑地、抱箱抓取</strong>极其关键的手腕精确位姿，防止被躯干/大腿特征淹没。<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>手腕抓取与撑地落点模糊，搬运与遥操末端精度明显下降。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">z_t[256]→MLP(256,256)→Wrist[30]</span><span class="layer-arrow">|</span>
+                <span class="layer-box">sg[z_t]→MLP(128)→Root ρ[4]</span>
+              </div>
+              <code>L_readout = 0.05·L_wrist + 0.05·L_root</code>。
+            </div>
+          </div>
+        </details>
+
+        <!-- M8 -->
+        <details open class="mod-detail-card" style="border-color:var(--primary);">
+          <summary>
+            <span><strong>M8. CPR 条件动作先验判别器</strong> <span class="mono muted">(D_χ · 0.49M / 2.56M)</span></span>
+            <span class="badge badge-train">仅训练 · 倒地起身刚需</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入 (438D，不含地形)：</strong>本体状态 <code>x_t</code>(155D) + 交互槽位 <code>s_t^inter</code>(27D) + 意图 <code>z_t</code>(256D)。正样本须混入<strong>常规动捕 + 人类倒地起身片段 + 搬箱交互数据</strong>。</div>
+            <div><strong>② 精确输出与去向：</strong>真伪 logit (1D) → 单步类人自然度奖励 <code>r_CPR = log p − log(1−p)</code> → <strong>送给 M9 评论家积分</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>倒地自愈时的“体态质检员”！趴地爬起期间 Mimic 跟踪奖励归零，全靠 M8 约束机器人像正常人一样双手撑地、单膝跪起、优雅搬箱。<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>倒地爬起与无轨迹自由跨障时涌现反关节扭曲、狂甩双臂等非人 Reward Hacking 动作，极易损伤真机。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">[x 155, s^inter 27, z 256]=438</span><span class="layer-arrow">→</span>
+                <span class="layer-box">2/3×(Lin(512/1024)+LN+SiLU)</span><span class="layer-arrow">→</span>
+                <span class="layer-box">logit[1]</span>
+              </div>
+              BCE 判别损失 + <strong>WGAN-GP 梯度惩罚 (λ_gp = 10)</strong>。
+            </div>
+          </div>
+        </details>
+
+        <!-- M9 -->
+        <details open class="mod-detail-card" style="border-color:var(--primary);">
+          <summary>
+            <span><strong>M9. CPR 动作先验评论家</strong> <span class="mono muted">(Q_CPR · 2×集成 · 2.20M / 9.64M)</span></span>
+            <span class="badge badge-train">仅训练 · 长程体态积分器</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入 (595D)：</strong><code>[x_t 155, s_t^inter 27, h_t^priv 128, a_t 29, z_g 256]</code>。</div>
+            <div><strong>② 精确输出与去向：</strong>2 成员悲观下界 <code>Q_CPR^- = min(Q₁, Q₂)</code> → <strong>乘以 <code>0.005·w_reg</code> 向 M3 反传长程自然度梯度</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>完整倒地起身+续干活耗时 3~5 秒（远超 H=16 步的 0.32s），M9 通过 TD 将 M8 的单帧打分积分至无穷远，保证整套起身过渡丝滑类人。<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>M8 失去长程信用分配，起身中段仍可能出现怪异挣扎步态。</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">In[595]</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Lin→512/1024 + 3/4×Res</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Q_CPR[1] (×2)</span>
+              </div>
+              离策略 TD MSE + <code>v_clip_raw</code> + Target EMA 0.995。
+            </div>
+          </div>
+        </details>
+
+        <!-- M10 -->
+        <details open class="mod-detail-card" style="border-color:var(--primary);">
+          <summary>
+            <span><strong>M10. AUX 物理安全评论家</strong> <span class="mono muted">(Q_AUX · 2×集成 · 2.20M / 9.64M)</span></span>
+            <span class="badge badge-train">仅训练 · 真机硬件保镖</span>
+          </summary>
+          <div class="details-body muted" style="display:flex; flex-direction:column; gap:8px;">
+            <div><strong>① 精确输入 (595D)：</strong>与 M9 相同：<code>[x_t 155, s_t^inter 27, h_t^priv 128, a_t 29, z_g 256]</code>。</div>
+            <div><strong>② 精确输出与去向：</strong>2 成员悲观下界 <code>Q_AUX^- = min(Q₁, Q₂)</code> → <strong>乘以 <code>0.005~0.02·w_reg</code> 向 M3 反传安全约束梯度</strong>。</div>
+            <div><strong>③ 核心作用 &amp; 删掉会怎样：</strong><br>• <strong>作用：</strong>将 P-BFM 真机验证的 <strong>6 维硬件安全惩罚</strong>积分成长远价值（1.动作抖动 <code>c_rate</code> / 2.软限位 <code>c_limit</code> / 3.<strong>倒地冲击缓冲 <code>c_impact</code></strong> / 4.足底打滑 <code>c_slip</code> / 5.踝侧翻 <code>c_ankle</code> / 6.<strong>足端踢台阶 <code>c_stumble</code></strong>），尤其在倒地摔落瞬间保护躯干和关节不硬砸！<br>• <span style="color:var(--error);"><strong>删掉后果：</strong>上真机电机高频啸叫、摔倒硬砸断轴、爬台阶猛踢边缘绊倒，Sim-to-Real 直接失败！</span></div>
+            <div><strong>④ 结构与训练 Loss：</strong>
+              <div class="layer-chain">
+                <span class="layer-box">In[595]</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Lin→512/1024 + 3/4×Res</span><span class="layer-arrow">→</span>
+                <span class="layer-box">Q_AUX[1] (×2)</span>
+              </div>
+              <code>r_A = −0.1c_rate − 10c_limit − c_impact − 4c_slip − c_ankle − 2c_stumble</code>，离策略 TD + <code>v_clip_raw</code> + <code>v_guard=5</code> + Target EMA 0.995。
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 3: FOUR MATHEMATICAL THEOREMS ==================== -->
+    <section class="card section-block" data-section="theory">
+      <div class="section-head">
+        <div>
+          <h2>3. Step-0 全程融合目标的理论总纲（四大数学定理）</h2>
+          <p class="muted">严格证明从第 0 步全程叠加 Model-Based 奖励与 BFM 长期价值的频谱分工、梯度拓扑、防 OOD 边界与非凸收敛性</p>
+        </div>
+        <span class="badge">Well-Posed &amp; Provably Convergent</span>
+      </div>
+
+      <div class="subcard" style="border-color:var(--primary); margin-bottom:14px;">
+        <div style="font-size:12px; font-weight:700; color:var(--primary); margin-bottom:8px;">统一目标函数（从 k = 0 全程融合，不分前/后段，配双滑动标准差归一化）</div>
+        <div class="math-block">
+          max<sub>θ</sub> &nbsp;<i>Ĵ</i><sub>uni</sub>(θ) = 𝔼<sub>s<sub>0</sub>, g</sub>
+          ⎡
+          <span class="sum-op"><span class="sum-lim">H−1</span><span class="sum-sym">∑</span><span class="sum-lim">k=0</span></span>
+          ĉ<sub>k</sub>
+          ⎛
+          α<sub>MB</sub>
+          <span class="frac"><span class="frac-num">γ<sup>k</sup></span><span class="frac-den">Z<sub>MB</sub></span></span>
+          r̃<sub>MB</sub>(ŝ<sub>k</sub>, a<sub>k</sub>, g<sub>k</sub>)
+          +
+          α<sub>BFM</sub>
+          <span class="frac"><span class="frac-num">λ<sup>k</sup></span><span class="frac-den">Z<sub>BFM</sub></span></span>
+          Q̃<sub>BFM</sub><sup>−</sup>(ŝ<sub>k</sub>, a<sub>k</sub>, z<sub>k</sub>)
+          ⎞
+          ⎤
+          + w<sub>reg</sub>(β<sub>1</sub>Q<sub>CPR</sub><sup>−</sup> + β<sub>2</sub>Q<sub>AUX</sub><sup>−</sup>)
+        </div>
+        <div class="muted" style="margin-top:8px; display:flex; flex-wrap:wrap; gap:16px;">
+          <span>• Z<sub>MB</sub> = ∑γ<sup>k</sup>，Z<sub>BFM</sub> = ∑λ<sup>k</sup>（避免尺度随 H 膨胀）</span>
+          <span>• Q<sub>BFM</sub> 严格做 (1−γ) 归一化（防 50× 量纲失衡）</span>
+          <span>• ŝ<sub>0</sub> = s<sub>0</sub>（第 0 步零世界模型误差）</span>
+        </div>
+      </div>
+
+      <div class="grid g-2">
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <strong style="color:var(--chart-1);">定理 1 · 有效时间频谱分解定理</strong>
+            <span class="badge">频谱正交互补</span>
+          </div>
+          <div class="math-block" style="font-size:13px;">
+            <i>J</i><sub>uni</sub>(θ) = 𝔼[ ∑<sub>t=0..H−1</sub> (α<sub>MB</sub>γ<sup>t</sup>/Z<sub>MB</sub>) r<sub>MB,t</sub>
+            + ∑<sub>t=0..∞</sub> α<sub>BFM</sub>(1−γ)<i>B̃</i>(t)γ<sup>t</sup> r<sub>BFM,t</sub> ]
+          </div>
+          <p class="muted" style="margin-top:8px;">
+            Model-Based 权重 γ<sup>t</sup> 在 <strong>t = 0</strong> 达到峰值（短时高通核，精准锁死当前帧相位）；BFM 权重从 <strong>t = 0</strong> 即生效，在中长程段持续牵引直至 t→∞，彻底消除纯跟踪器的短视与全局偏移。
+          </p>
+        </div>
+
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <strong style="color:var(--chart-2);">定理 2 · 0 跳梯度高速路与时间深度监督</strong>
+            <span class="badge">消除长链衰减</span>
+          </div>
+          <div class="math-block" style="font-size:13px;">
+            ∇<sub>θ</sub><i>Ĵ</i><sub>uni</sub> = 𝔼[ ∑<sub>k=0..H−1</sub> (∂π<sub>θ</sub>/∂θ)<sup>⊤</sup> ( w<sub>k</sub><sup>MB</sup>ĉ<sub>k</sub>∇<sub>a</sub>r̂<sub>MB,k</sub> + <strong>w<sub>k</sub><sup>BFM</sup>ĉ<sub>k</sub>∇<sub>a</sub>Q̂<sub>BFM,k</sub><sup>−</sup></strong> + (∂f<sub>ω</sub>/∂a<sub>k</sub>)<sup>⊤</sup>λ<sub>k+1</sub> ) ]
+          </div>
+          <p class="muted" style="margin-top:8px;">
+            相比仅在 k=H 接 BFM（梯度须反向穿透 H 次世界模型雅可比连乘），k=0 项提供 <strong>0 跳直通梯度高速路</strong>，k=1..H−1 形成时间残差监督，早期世界模型未收敛时 BFM 依然零失真驱动 Actor。
+          </p>
+        </div>
+
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <strong style="color:var(--chart-3);">定理 3 · 全程误差上界与防 OOD 封顶条件</strong>
+            <span class="badge">λ · L<sub>f</sub> &lt; 1</span>
+          </div>
+          <div class="math-block" style="font-size:13px;">
+            当 <strong>λ · L<sub>f</sub> &lt; 1</strong> 时，BFM 分支的世界模型复合误差严格封顶：<br />
+            ℰ<sub>BFM-WM</sub>(H) &lt; α<sub>BFM</sub> ε<sub>m</sub> L<sub>Q</sub>
+            <span class="frac"><span class="frac-num">λ</span><span class="frac-den">(1 − λL<sub>f</sub>)(1 − λ<sup>H</sup>)</span></span>
+            &lt; ∞
+          </div>
+          <p class="muted" style="margin-top:8px;">
+            k=0 步 e<sub>0</sub>=0 绝对无漂移；k≥1 施加几何衰减 λ<sup>k</sup>（推荐 λ = 0.80），只要 λ·L<sub>f</sub> &lt; 1，即使拉大 H 也不会诱发 Actor 钻远端世界模型误差的 OOD 刷分漏洞。
+          </p>
+        </div>
+
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <strong style="color:var(--chart-4);">定理 4 · 帕累托最优与非凸 O(1/T) 收敛</strong>
+            <span class="badge">Banach 压缩</span>
+          </div>
+          <div class="math-block" style="font-size:13px;">
+            <span class="frac"><span class="frac-num">1</span><span class="frac-den">T</span></span>
+            ∑<sub>t=0..T−1</sub> 𝔼[ ||∇<i>J</i><sub>uni</sub>(θ<sub>t</sub>)||<sup>2</sup> ] ≤
+            <span class="frac"><span class="frac-num">4(<i>J</i><sup>max</sup> − <i>J</i><sub>0</sub>)</span><span class="frac-den">ηT</span></span>
+            + 2L<sub>uni</sub>ησ<sub>uni</sub><sup>2</sup> + 3δ<sub>uni</sub><sup>2</sup>
+          </div>
+          <p class="muted" style="margin-top:8px;">
+            α<sub>MB</sub>, α<sub>BFM</sub> &gt; 0 保证极大点严格帕累托最优；后继算子满足 Banach γ-压缩确保尾部不动点唯一；路径一阶梯度大幅压低方差 σ<sub>uni</sub><sup>2</sup>，且 k=0 直通项显著缩小早期偏置 δ<sub>uni</sub>。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 4: INTERACTIVE MATH LAB ==================== -->
+    <section class="card section-block" data-section="sim">
+      <div class="section-head">
+        <div>
+          <h2>4. 交互式数学仿真器：时间权重频谱 &amp; 防 OOD 误差边界验证</h2>
+          <p class="muted">拖动滑块动态检验不同 H、λ、γ、L<sub>f</sub> 与配比下的频谱分工与复合误差安全区</p>
+        </div>
+        <span id="stability-pill" class="badge badge-success">安全封顶：λ·L_f = 0.896 &lt; 1.0</span>
+      </div>
+
+      <div class="subcard grid g-5" style="margin-bottom:14px;">
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">展开视野 H</span><strong id="val-H" class="mono">16 步</strong></div>
+          <input id="sl-H" type="range" min="4" max="32" step="1" value="16" />
+        </label>
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">BFM 衰减 λ</span><strong id="val-lam" class="mono">0.80</strong></div>
+          <input id="sl-lam" type="range" min="0.50" max="0.98" step="0.01" value="0.80" />
+        </label>
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">折扣因子 γ</span><strong id="val-gam" class="mono">0.980</strong></div>
+          <input id="sl-gam" type="range" min="0.90" max="0.99" step="0.005" value="0.98" />
+        </label>
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">动力学 L<sub>f</sub></span><strong id="val-Lf" class="mono">1.12</strong></div>
+          <input id="sl-Lf" type="range" min="0.95" max="1.35" step="0.01" value="1.12" />
+        </label>
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">配比 α<sub>BFM</sub>/α<sub>MB</sub></span><strong id="val-ratio" class="mono">2.0×</strong></div>
+          <input id="sl-ratio" type="range" min="0.3" max="3.0" step="0.1" value="2.0" />
+        </label>
+      </div>
+
+      <div class="grid g-2">
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12.5px;">
+            <strong>图 A：物理时间步有效权重频谱（t = 0 ~ 50）</strong>
+            <span class="muted">MB 锁相 vs. Step-0 BFM 牵引</span>
+          </div>
+          <canvas id="canvas-spectrum" height="230" style="width:100%; display:block;"></canvas>
+          <div style="display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; font-size:12px;" class="muted">
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--chart-1);"></span>Model-Based (高通短时)</span>
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--chart-2);"></span>Step-0 衰减 BFM (全时域强化)</span>
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--chart-4);"></span>对比：仅第 H 步尾部 BFM</span>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12.5px;">
+            <strong>图 B：世界模型漂移对 BFM 的步间误差贡献</strong>
+            <span id="err-summary" class="mono muted">—</span>
+          </div>
+          <canvas id="canvas-error" height="230" style="width:100%; display:block;"></canvas>
+          <div style="display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; font-size:12px;" class="muted">
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--chart-3);"></span>带 λ<sup>k</sup> 衰减（收敛安全）</span>
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--error);"></span>无衰减等权（远端 OOD 风险）</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 5: ZERO-START, MUON & THREE-WAY EMA ==================== -->
+    <section class="card section-block" data-section="zero">
+      <div class="section-head">
+        <div>
+          <h2>5. 零启动 vs. 分步骤裁决、Muon 优化器路由与三路差异化 EMA</h2>
+          <p class="muted">整合 PartyMimic 60 项消融与 320k 稳定性实验结论，一套脚本单循环零启动直达真机</p>
+        </div>
+        <span class="badge badge-success">Zero-Stage Single-Loop + 软门控</span>
+      </div>
+
+      <!-- Zero Start Strategy -->
+      <div class="subcard" style="margin-bottom:14px;">
+        <h3 style="color:var(--primary); margin-bottom:6px;">训练范式裁决：单循环零启动 + 200 步软课程门控（无需硬分段）</h3>
+        <p class="muted" style="margin-bottom:12px;">
+          SuperMimic、BlinkMimic 与 PartyMimic 主循环本质都是单循环在线共进化（冻结 WM <code>wmfreeze</code> 会直接归零）。借助 <code>ref_skip</code> 残差直连 + <code>SIL</code> 自模仿冷启动，BeMimic 完全可以实现<strong>一镜到底单循环零启动</strong>；只需在前 200 步（约 20 秒）用平滑门控缓启 <code>H</code> 和 <code>α_BFM</code>，避免随机初始化的 E<sub>φ</sub> / S<sub>ξ</sub> / f<sub>ω</sub> 共振破坏初态。若单张 24GB 4090 跑高分辨率深度视觉吃紧，仅将视觉编码器 M1 的对齐蒸馏后置 10 分钟在线 DAgger 即可。
+        </p>
+        <div class="grid g-3">
+          <div class="card" style="padding:13px; box-shadow:none;">
+            <strong style="color:var(--chart-1); font-size:13px;">Phase 0 · 物理筑基软预热（Iter 0~200, ~20s）</strong>
+            <ul class="muted" style="margin:6px 0 0; padding-left:16px; display:flex; flex-direction:column; gap:4px;">
+              <li><code>ref_skip</code> 使第 1 步即可站立跟随，<code>SIL (1.0)</code> 越过冷启动死区；</li>
+              <li>强物理预测权重 <code>λ_D = 0.1</code> + <code>L_orth</code> 率先为 E<sub>φ</sub> 建立几何坐标；</li>
+              <li>软门控：<code>H: 4 → 16</code>、<code>α_BFM: 0.05 → 1.0</code> 线性爬坡。</li>
+            </ul>
+          </div>
+          <div class="card" style="padding:13px; box-shadow:none;">
+            <strong style="color:var(--chart-2); font-size:13px;">Phase 1 · 单循环全速共进化（Iter 200~30k）</strong>
+            <ul class="muted" style="margin:6px 0 0; padding-left:16px; display:flex; flex-direction:column; gap:4px;">
+              <li>M1~M10 并行演进，<code>λ_D</code> 余弦退火 <code>0.1 → 0.001</code>，开启 <strong>LOGO 4:3 正则</strong>；</li>
+              <li><strong>取消普通倒地硬终止</strong> + <strong>25% 地面躺卧初始化</strong> + 门控 <code>ref_skip</code> 自动释放；</li>
+              <li>任务输入 50% H 帧 / 50% 单帧，混合平地/地形与交互数据（零填充 <code>s^inter</code>）。</li>
+            </ul>
+          </div>
+          <div class="card" style="padding:13px; box-shadow:none;">
+            <strong style="color:var(--chart-3); font-size:13px;">Phase 2 · 击倒抗扰与长程防崩（30k~320k）</strong>
+            <ul class="muted" style="margin:6px 0 0; padding-left:16px; display:flex; flex-direction:column; gap:4px;">
+              <li>四重护栏全开：<code>v_clip_raw</code> + <code>wm_guard=5</code> + <code>v_guard=5</code> + <code>action_noise=0</code>；</li>
+              <li>注入 <strong>I-BFM 式随机 2000N 击倒冲击</strong>（击倒瞬间标断点不进 WM 拟合窗）练倒地续干活；</li>
+              <li>开启指令延迟 <code>act_lag 1,4 (5~20ms)</code> 与腕部隐形负载 <code>0~2 kg</code>。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Muon + Three-Way EMA -->
+      <div class="grid g-2">
+        <div class="subcard">
+          <h3 style="margin-bottom:8px;">Muon 与 FlatAdam 精细路由规则</h3>
+          <p class="muted" style="margin-bottom:10px;">
+            Muon 通过 Newton-Schulz 光谱正交化拉平奇异值（<code>adjust_lr_fn="match_rms_adamw"</code>, <code>wd=0.1</code>），防止高频行走 MB 梯度淹没稀疏的 BFM 跨步/起身梯度，但不可全网滥用：
+          </p>
+          <div class="kv-row"><span><strong>M3 Actor π_θ (2D 矩阵含首尾)</strong></span><span class="mono" style="color:var(--success); font-weight:700;">Muon (wd=0.1, LR 2e-4)</span></div>
+          <div class="kv-row"><span><strong>M4 世界模型 f_ω (隐藏 2D)</strong></span><span class="mono" style="color:var(--success); font-weight:700;">Muon (wd=0.1, LR 2e-4)</span></div>
+          <div class="kv-row"><span><strong>M2 球面任务编码器 E_φ</strong></span><span class="mono" style="color:var(--warning); font-weight:700;">AdamW (1e-5 → 1e-7)</span></div>
+          <div class="kv-row"><span><strong>M6 S_ξ / M8~M10 评论家与判别器</strong></span><span class="mono" style="color:var(--primary); font-weight:700;">FlatAdam (LR 3e-4)</span></div>
+          <div class="kv-row"><span><strong>M1 感知编码器 / 全部 1D Bias &amp; LN</strong></span><span class="mono">AdamW / FlatAdam (wd=0)</span></div>
+        </div>
+
+        <div class="subcard" style="display:flex; flex-direction:column; gap:10px;">
+          <h3>三路差异化 EMA 平滑策略（反直觉防坑）</h3>
+          <div class="card" style="padding:10px 12px; box-shadow:none; border-color:var(--success);">
+            <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700;">
+              <span style="color:var(--success);">① Actor 策略 Polyak EMA (M3)</span>
+              <span class="mono">decay = 0.995</span>
+            </div>
+            <p class="muted" style="margin-top:4px;">吸收 Muon 正交大步长更新抖动；评估、ONNX 导出及中后期收集端使用 θ<sub>ema</sub>，显著压低真机关节 Jerk。</p>
+          </div>
+          <div class="card" style="padding:10px 12px; box-shadow:none; border-color:var(--primary);">
+            <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700;">
+              <span style="color:var(--primary);">② BFM &amp; 评论家 Target EMA (M6, M9, M10)</span>
+              <span class="mono">τ = 0.005 (0.995)</span>
+            </div>
+            <p class="muted" style="margin-top:4px;">稳定无动作查询 TD 目标 y<sub>t</sub><sup>S</sup> 与安全价值自举，保障 Banach γ-压缩不动点收敛。</p>
+          </div>
+          <div class="card" style="padding:10px 12px; box-shadow:none; border-color:var(--error);">
+            <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:700;">
+              <span style="color:var(--error);">③ 世界模型 f_ω (M4)：严禁慢速 EMA！</span>
+              <span class="mono">wm_guard = 5</span>
+            </div>
+            <p class="muted" style="margin-top:4px;">世界模型必须紧追最新策略分布；慢速 EMA 会引发分布滞后与 OOD 刷分，应改用最新权重 + 5× 损失突刺零同步跳过更新。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 6: PSEUDOCODE & 20MS DEPLOYMENT ==================== -->
+    <section class="card section-block" data-section="recipe">
+      <div class="section-head">
+        <div>
+          <h2>6. 单循环零启动训练伪代码、超参总表与 20 ms 真机部署预算</h2>
+          <p class="muted">精确标注 stop_gradient 位置、双重梯度裁剪、护栏与 50 Hz 异步双频硬件时序</p>
+        </div>
+        <button id="copy-btn" class="btn">复制伪代码</button>
+      </div>
+
+      <div class="grid g-3-2" style="align-items:start;">
+        <div class="subcard">
+          <h3 style="margin-bottom:8px;">PyTorch 单循环训练核心迭代（兼容双卡 --pipeline 异步流水线）</h3>
+          <pre id="code-block"><code>for step in range(total_iters):  # 单循环一镜到底，支持倒地自愈继续干活
+    # 1. 全 GPU CUDA-Graph 确定性采集 (action_noise=0, act_lag=1..4, 取消倒地硬终止!)
+    #    25% 倒地躺卧初始化 + 随机 2000N 击倒扰动(标断点不进 WM) + 混合交互数据(s^inter)
+    traj = env.collect_cuda_graph(actor_ema if step &gt; 1000 else actor)
+    replay_buf.push(traj)
+
+    # 2. 更新半隐式世界模型 M4 (Muon, k=8 无冲击自回归窗口 + 50% 镜像 + wm_guard=5)
+    win = replay_buf.sample_clean_windows(k=8, mirror_prob=0.5)
+    loss_wm = semi_implicit_wm_loss(wm, priv_enc, win)            # 预测本体+交互 182D
+    if loss_wm &lt; 5.0 * ema_loss_wm:           # GPU torch.where 零同步护栏
+        opt_wm_muon.step(loss_wm)             # M4 禁用慢速 EMA!
+
+    # 3. 更新任务编码器 M2 (低LR AdamW) + BFM 后继 M6 (FlatAdam) + M7~M10
+    b = replay_buf.sample_transitions(batch_size=4096)
+    z_t, z_next = task_enc(b.x_task_187_t), task_enc(b.x_task_187_next)  # ||z||=16
+    h_priv_t, h_priv_next = priv_enc(b.m_t, b.v_t, b.xi_41), priv_enc(b.m_next, b.v_next, b.xi_41)
+    x_pred = wm.step_state_only(b.x_182_t, b.a_t, b.a_prev, b.m_t, b.xi_41)
+    loss_D = mse(task_enc(attach_rho(x_pred)), z_next.detach())
+    y_S = ((1 - gamma_t) * z_t + gamma_t * S_ema(z_next, h_priv_next, b.z_b)).detach()
+    loss_S = mse(S_net(z_t, h_priv_t, b.z_b), y_S)                # 纯状态 TD
+    loss_repr = lam_D(step)*loss_D + loss_S + 1e-4*orth_loss(z_t) + 0.05*wrist_loss(M7_w(z_t), b.w_t)
+    if loss_S &lt; 5.0 * ema_loss_S:             # v_guard=5 护栏
+        opt_task_adamw.step(loss_repr)
+        opt_bfm_flatadam.step(loss_repr)
+        polyak_update(S_ema, S_net, decay=0.995)                  # ② BFM Target EMA
+    update_cpr_and_aux(M8, M9, M10, b, v_clip_raw=True)           # M8 含倒地起身动捕正样本!
+
+    # 4. 冻结 M2/M4/M5/M6/M9/M10，Step-0 全程融合 + LOGO 切空间 + 门控 ref_skip 更新 M3
+    H_eff = int(linear_warmup(step, 0, 200, start=4, end=16))
+    a_bfm = linear_warmup(step, 0, 200, start=0.05, end=1.0)
+    x_hat, c_hat, J_mb, J_bfm = b.x_182_0, 1.0, 0.0, 0.0
+    for k in range(H_eff):
+        o_hat = wm.analytic_obs(x_hat, b.xi_41) + sample_sensor_noise()
+        z_cur = task_enc(attach_rho(x_hat))                       # 球面当前锚点
+        z_loc = task_enc(b.ref_win[k, 0]).detach()                # 单步局部接触目标
+        z_gol = task_enc(b.ref_win[k, -1]).detach()               # 长程全局目标
+        m_loc, m_gol = spherical_log_map(z_cur.detach(), z_loc, z_gol)   # I-BFM LOGO 切空间!
+        e_k = bounded_err_bypass(x_hat, b.ref[k])                 # 32D 直通解码器
+        skip_gate = torch.exp(-(tilt_err(x_hat) ** 2) / 0.25)     # 倒地自动归零释放起身!
+        a_k = actor(o_hat, h_priv_k.detach(), v_hat.detach(), x_hat.s_inter, m_loc, m_gol, e_k) \
+              + skip_gate * ref_skip(b.ref[k])
+        x_next, r_mb, d_hat = wm.rollout_step(x_hat, a_k, a_prev, b.m_k, b.xi_41)
+        z_nxt = task_enc(attach_rho(x_next))
+        # Step-0 起每步注入悲观 BFM 价值 + I-BFM LOGO 4:3 局部/全局加权
+        q_loc = pessimistic_inner_prod((1 - gamma)*z_cur + gamma*S_net(z_nxt, h_priv_nxt, z_loc), z_loc)
+        q_gol = pessimistic_inner_prod((1 - gamma)*z_cur + gamma*S_net(z_nxt, h_priv_nxt, z_gol), z_gol)
+        q_bfm = (4.0 / 7.0) * q_loc + (3.0 / 7.0) * q_gol
+        J_mb  += c_hat * (gamma ** k / Z_mb)  * norm_running_std(r_mb)
+        J_bfm += c_hat * (lam   ** k / Z_bfm) * norm_running_std(q_bfm)
+        x_hat, a_prev, c_hat = x_next, a_k, c_hat * (1.0 - d_hat)
+
+    loss_pi = -(0.5 * J_mb + a_bfm * J_bfm) - w_reg*(0.005*Q_cpr + 0.005*Q_aux) + sil_loss(step)
+    opt_actor_muon.step(loss_pi, clip_norm=1.0, clip_elem=0.1)    # 双重梯度裁剪
+    polyak_update(actor_ema, actor, decay=0.995)                  # ① Actor 部署 EMA
+
+    # 5. 在线蒸馏部署感知编码器 M1 (深度+LiDAR → h_priv + 真实根速度 + LOGO 锚点 z̃_t)
+    loss_perc = mse(M1_env(...), h_priv_t.detach()) + mse(M1_vel(...), b.v_sim) \
+              + mse(M1_obs_z(...), z_t.detach())
+    opt_perc_adamw.step(loss_perc)</code></pre>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <!-- Hyperparameter Summary -->
+          <div class="subcard">
+            <h3 style="margin-bottom:10px;">MVP 起步核心超参速查</h3>
+            <div class="kv-row"><span class="muted">展开视野 H / 拟合窗口 k</span><span class="mono"><strong>H = 16</strong> (0.32s) / <strong>k = 8</strong></span></div>
+            <div class="kv-row"><span class="muted">折扣 γ / BFM 步间衰减 λ</span><span class="mono"><strong>γ = 0.98</strong> / <strong>λ = 0.80</strong></span></div>
+            <div class="kv-row"><span class="muted">主目标配比 α<sub>BFM</sub> : α<sub>MB</sub></span><span class="mono"><strong>1.0 : 0.5</strong> (双标准差归一)</span></div>
+            <div class="kv-row"><span class="muted">LOGO 局部 : 全局配比</span><span class="mono"><strong>4 : 3</strong> (I-BFM 黄金比例)</span></div>
+            <div class="kv-row"><span class="muted">倒地初始化 / 击倒冲击</span><span class="mono"><strong>25% 趴地重置</strong> / <strong>2000N×0.3s</strong></span></div>
+            <div class="kv-row"><span class="muted">指令延迟 / 腕部隐形负重</span><span class="mono"><strong>act_lag 1~4</strong> / <strong>0~2 kg</strong></span></div>
+            <div class="kv-row"><span class="muted">并行环境 / 批次 / 精度</span><span class="mono"><strong>4096 envs</strong> / <strong>bf16</strong> (积分fp32)</span></div>
+          </div>
+
+          <!-- 20ms Budget -->
+          <div class="subcard">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <h3>50 Hz / 20 ms 硬件闭环延迟核算</h3>
+              <span id="lat-badge" class="badge badge-success">Base ~3.8 ms / Large ~5.0 ms</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:9px; font-size:12px;">
+              <div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>本体读取 (IMU + 29 关节编码器)</span><span class="mono">0.4 ms</span></div>
+                <div class="bar-track"><div class="bar-seg" style="width:2%; background:var(--chart-1);"></div></div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>M1 感知支路 (异步 20 Hz 无锁双缓冲)</span><span class="mono" style="color:var(--success);">0.0 ms 阻塞主环</span></div>
+                <div class="bar-track"><div class="bar-seg" style="width:35%; background:var(--chart-2); opacity:0.35;"></div></div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>M1 ObsZ + M2 任务编码 + LOGO LogMap</span><span class="mono" id="lat-m2">0.35 ms</span></div>
+                <div class="bar-track"><div class="bar-seg" id="bar-m2" style="width:2%; background:var(--chart-2);"></div></div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>M3 Actor π<sub>θ_ema</sub> (+门控 ref_skip)</span><span class="mono" id="lat-m3">1.25 ms</span></div>
+                <div class="bar-track"><div class="bar-seg" id="bar-m3" style="width:6.2%; background:var(--primary);"></div></div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>ZMQ 通讯 + 底层 200~500 Hz PD 下发</span><span class="mono">1.8 ms</span></div>
+                <div class="bar-track"><div class="bar-seg" style="width:9%; background:var(--chart-3);"></div></div>
+              </div>
+              <div style="border-top:1px solid var(--card-border); padding-top:8px; display:flex; justify-content:space-between;" class="muted">
+                <span id="lat-pct">主闭环总耗时占 20 ms 预算：<strong>19%</strong></span>
+                <span id="lat-margin" style="color:var(--success); font-weight:700;">余量 16.2 ms</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 Key Ablations -->
+          <div class="subcard">
+            <h3 style="margin-bottom:8px;">必跑四组核心验证消融实验</h3>
+            <ol class="muted" style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px;">
+              <li><strong>Step-0 BFM vs. Tail-Only BFM vs. H=1 (BeJEPA)</strong>：验证纯前向 (&lt;5ms) 下的相位滞后 Lag 与外力回位率；</li>
+              <li><strong>带 LOGO + 门控 ref_skip vs. 均值 z / 硬 ref_skip</strong>：验证 2000N 击倒后倒地爬起续干活成功率 (SR-R)；</li>
+              <li><strong>衰减 λ=0.80 vs. 等权 λ=1.00</strong>：验证长程 100k+ 迭代下是否彻底消除远端世界模型 OOD 刷分崩溃；</li>
+              <li><strong>Muon (Actor+WM) vs. 全 AdamW</strong>：验证稀有高难动作与跨楼梯搬运的留出集精度提升。</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==================== 1. Theme Toggle ====================
+    const themeBtn = document.getElementById('theme-toggle');
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      document.documentElement.classList.add('light');
+    }
+    themeBtn.addEventListener('click', () => {
+      document.documentElement.classList.toggle('light');
+      drawCharts();
+    });
+
+    // ==================== 2. Profile Switcher (Base vs Large) ====================
+    const profiles = {
+      base: {
+        label: '当前高亮配置：BeMimic-Base (单卡 RTX 4090 24GB 极速版 · 含 I-BFM LOGO & 交互槽位)',
+        deploy: '7.99 M', onnx: 'FP16 ONNX ≈ 16.0 MB (7,986,592)',
+        train: '25.66 M', trainExact: '精确：25,664,894 params',
+        ema: '20.49 M', vram: '~12.8 GB', vramSub: '含深度渲染缓冲 ~16.5 GB < 24 GB',
+        lat: '~3.8 ms', m2Lat: '0.35 ms', m3Lat: '1.25 ms', m2W: '1.8%', m3W: '6.3%',
+        latPct: '主闭环总耗时占 20 ms 预算：<strong>19%</strong>', latMargin: '余量 16.2 ms',
+        deployPct: '部署热路径占 31.1% (7.99 / 25.66 M)', gpuRec: '单张 RTX 4090 (24 GB) 游刃有余',
+        paramSegs: [
+          { name: 'M3 Actor (6.23M)', val: 6.23, color: 'var(--chart-1)' },
+          { name: 'M2 任务编码 (1.28M)', val: 1.28, color: 'var(--chart-2)' },
+          { name: 'M1 感知+ObsZ (0.48M)', val: 0.48, color: 'var(--chart-6)' },
+          { name: 'M4+M5 世界模型 (2.75M)', val: 2.75, color: 'var(--chart-3)' },
+          { name: 'M6+M7 BFM后继 (10.04M)', val: 10.04, color: 'var(--chart-4)' },
+          { name: 'M8~M10 评论家 (4.88M)', val: 4.88, color: 'var(--chart-5)' }
+        ],
+        vramSegs: [
+          { name: '权重+优化器+EMA (0.43 GB)', val: 0.43, color: 'var(--chart-1)' },
+          { name: 'BF16 回放池 4M步 (4.27 GB)', val: 4.27, color: 'var(--chart-2)' },
+          { name: 'H=16 BPTT 激活 (4.90 GB)', val: 4.90, color: 'var(--chart-3)' },
+          { name: 'MuJoCo-Warp 仿真 (3.20 GB)', val: 3.20, color: 'var(--chart-4)' }
+        ]
+      },
+      large: {
+        label: '当前高亮配置：BeMimic-Large (H100 80GB / 双卡 4090 旗舰版 · 含 I-BFM LOGO & 交互槽位)',
+        deploy: '38.58 M', onnx: 'FP16 ONNX ≈ 77.2 MB (38,584,224)',
+        train: '123.54 M', trainExact: '精确：123,542,910 params',
+        ema: '103.94 M', vram: '~21.3 GB', vramSub: 'H100 极速满载 / 双4090每卡 ~14.5 GB',
+        lat: '~5.0 ms', m2Lat: '0.45 ms', m3Lat: '2.35 ms', m2W: '2.3%', m3W: '11.8%',
+        latPct: '主闭环总耗时占 20 ms 预算：<strong>25%</strong>', latMargin: '余量 15.0 ms',
+        deployPct: '部署热路径占 31.2% (38.58 / 123.54 M)', gpuRec: 'H100 80GB 单卡 或 双卡4090 --pipeline',
+        paramSegs: [
+          { name: 'M3 Actor (31.34M)', val: 31.34, color: 'var(--chart-1)' },
+          { name: 'M2 任务编码 (6.77M)', val: 6.77, color: 'var(--chart-2)' },
+          { name: 'M1 感知+ObsZ (0.48M)', val: 0.48, color: 'var(--chart-6)' },
+          { name: 'M4+M5 世界模型 (9.63M)', val: 9.63, color: 'var(--chart-3)' },
+          { name: 'M6+M7 BFM后继 (53.48M)', val: 53.48, color: 'var(--chart-4)' },
+          { name: 'M8~M10 评论家 (21.84M)', val: 21.84, color: 'var(--chart-5)' }
+        ],
+        vramSegs: [
+          { name: '权重+优化器+EMA (2.08 GB)', val: 2.08, color: 'var(--chart-1)' },
+          { name: 'BF16 回放池 4M步 (4.27 GB)', val: 4.27, color: 'var(--chart-2)' },
+          { name: 'H=16 BPTT 激活 (11.80 GB)', val: 11.80, color: 'var(--chart-3)' },
+          { name: 'MuJoCo-Warp 仿真 (3.20 GB)', val: 3.20, color: 'var(--chart-4)' }
+        ]
+      }
+    };
+
+    function renderBar(barEl, legEl, segs) {
+      const total = segs.reduce((s, x) => s + x.val, 0);
+      barEl.innerHTML = segs.map(x =>
+        `<div class="bar-seg" style="width:${(x.val / total * 100).toFixed(2)}%; background:${x.color};" title="${x.name}"></div>`
+      ).join('');
+      legEl.innerHTML = segs.map(x =>
+        `<div style="display:flex; align-items:center; gap:6px;"><span class="dot" style="background:${x.color};"></span><span class="muted">${x.name}</span></div>`
+      ).join('');
+    }
+
+    function applyProfile(key) {
+      const p = profiles[key];
+      document.getElementById('prof-base').classList.toggle('btn-active', key === 'base');
+      document.getElementById('prof-large').classList.toggle('btn-active', key === 'large');
+      document.getElementById('kpi-deploy').textContent = p.deploy;
+      document.getElementById('kpi-onnx').textContent = p.onnx;
+      document.getElementById('kpi-train').textContent = p.train;
+      document.getElementById('kpi-train-exact').textContent = p.trainExact;
+      document.getElementById('kpi-ema').textContent = p.ema;
+      document.getElementById('kpi-vram').textContent = p.vram;
+      document.getElementById('kpi-vram-sub').textContent = p.vramSub;
+      document.getElementById('kpi-lat').textContent = p.lat;
+      document.getElementById('profile-label').textContent = p.label;
+      document.getElementById('bar-total-p').textContent = p.train;
+      document.getElementById('bar-deploy-pct').textContent = p.deployPct;
+      document.getElementById('bar-total-vram').textContent = p.vram;
+      document.getElementById('bar-gpu-rec').textContent = p.gpuRec;
+      document.getElementById('lat-m2').textContent = p.m2Lat;
+      document.getElementById('lat-m3').textContent = p.m3Lat;
+      document.getElementById('bar-m2').style.width = p.m2W;
+      document.getElementById('bar-m3').style.width = p.m3W;
+      document.getElementById('lat-pct').innerHTML = p.latPct;
+      document.getElementById('lat-margin').textContent = p.latMargin;
+      renderBar(document.getElementById('param-bar'), document.getElementById('param-legend'), p.paramSegs);
+      renderBar(document.getElementById('vram-bar'), document.getElementById('vram-legend'), p.vramSegs);
+    }
+
+    document.getElementById('prof-base').addEventListener('click', () => applyProfile('base'));
+    document.getElementById('prof-large').addEventListener('click', () => applyProfile('large'));
+    applyProfile('base');
+
+    // ==================== 3. Tab Switching ====================
+    const tabBtns = document.querySelectorAll('#nav-tabs .btn');
+    const sections = document.querySelectorAll('.section-block');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.tab;
+        tabBtns.forEach(b => b.classList.toggle('btn-active', b === btn));
+        sections.forEach(s => { s.style.display = (t === 'all' || s.dataset.section === t) ? '' : 'none'; });
+        if (t === 'all' || t === 'sim') requestAnimationFrame(drawCharts);
+      });
+    });
+
+    // ==================== 4. SVG Module Inspector ====================
+    const modInfo = {
+      M1: {
+        tag: '部署异步 · M1', cls: 'badge badge-deploy',
+        name: 'M1. 环境感知与 LOGO 锚点编码器 E_η',
+        desc: '整合 8 帧 18×32 深度图（CNN+GRU）与 LiDAR 11×9 局部高程+FAST-LIO 位姿（103D MLP）输出 128D h^env + 3D 根速度 v̂；新增 0.13M 轻量 ObsZ 头预测当前球面状态 z̃_t 供部署期 LOGO 对数映射零特权运行。',
+        io: 'Depth 8×18×32 + LiDAR 103D + s^inter → 128D + 3D + 256D',
+        pbase: '475,779 (0.48 M)', plarge: '475,779 (0.48 M)',
+        opt: 'AdamW (LR 3e-4)', ema: '可选轻量 EMA (0.99)'
+      },
+      M2: {
+        tag: '部署 50Hz · M2', cls: 'badge badge-deploy',
+        name: 'M2. 地形无关球面任务编码器 E_φ (+LOGO)',
+        desc: '输入本体任务态 160D + I-BFM 耦合交互槽位 27D = 187D（严格不含地形），投影至半径 √256=16 超球面，经 0 参数 LOGO 球面对数映射生成单步局部接触度量 m_local 与长程全局度量 m_goal。',
+        io: 'x_ref 187D/帧 → z 256D → (m_local, m_goal)',
+        pbase: '1,284,352 (1.28 M)', plarge: '6,768,896 (6.77 M)',
+        opt: '低 LR AdamW (1e-5 → 1e-7)', ema: '无（靠低LR + 正交正则防漂移）'
+      },
+      M3: {
+        tag: '部署 50Hz · M3', cls: 'badge badge-deploy',
+        name: 'M3. 策略网络 Actor π_θ (+门控 ref_skip)',
+        desc: '双分支融合架构：分支 1 (1180D) 吃本体历史、环境特征、速度、27D 交互槽位与误差；分支 2 (643D) 吃 LOGO 双切空间度量 (512D) 与误差旁路。输出叠加姿态门控 ref_skip，站立跟踪全开，摔倒趴地自动归零释放起身！',
+        io: '[1180D, 643D] → Δa_t 29D (+gate·ref_skip)',
+        pbase: '6,226,461 (6.23 M)', plarge: '31,339,549 (31.34 M)',
+        opt: 'Muon (wd=0.1, 含首尾层)', ema: 'Polyak EMA (decay=0.995)'
+      },
+      M4: {
+        tag: '仅训练 · M4 & M5', cls: 'badge badge-train',
+        name: 'M4. 半隐式结构化世界模型 f_ω (+ M5 特权网)',
+        desc: '3 层 SiLU+LN 网络，输入局部 SE(2) 不变状态 (155D) + 交互槽位 (27D) + 延迟双动作 (58D) + 高程 (99D) + 上下文 ξ (41D) = 380D；取消普通倒地硬终止以支持趴地起身 BPTT，配 k=8 无冲击自回归窗口与 50% 物理镜像。',
+        io: '380D → Δ[x, s^inter] 182D + 极端终止 d̂ 1D',
+        pbase: '2,683,063 (2.68 M) + M5 0.07M', plarge: '9,560,247 (9.56 M) + M5 0.07M',
+        opt: 'Muon (wd=0.1, 隐藏2D)', ema: '严禁慢速 EMA！改用 wm_guard=5'
+      },
+      M6: {
+        tag: '仅训练 · M6 & M7', cls: 'badge badge-train',
+        name: 'M6. Step-0 BFM 后继引擎 S_ξ (2×悲观集成)',
+        desc: 'BeJEPA 式纯状态无动作查询后继网络，融入特权地形 h^priv (128D)，k=0 步在真实 s_0 提供 0 跳直通梯度，叠加 I-BFM LOGO 4:3 局部/全局加权与 λ^k 衰减监督；配套 M7 腕/根读出头 (0.17M)。',
+        io: '[384D, 512D] → z_sf 256D (×2)',
+        pbase: '9,865,728 (9.87 M) + M7 0.17M', plarge: '53,309,952 (53.31 M) + M7 0.17M',
+        opt: 'FlatAdam (LR 3e-4)', ema: 'Target EMA (decay=0.995)'
+      },
+      M9: {
+        tag: '仅训练 · M8 ~ M10', cls: 'badge badge-train',
+        name: 'M8~M10. CPR 先验与 AUX 安全评论家簇',
+        desc: 'M8 CPR 判别器 (438D) 混入倒地起身与交互动捕正样本，防自由爬起出现怪异动作；M9/M10 双集成评论家 (595D) 分别监督长程起身自然度与 6 维物理安全（含倒地冲击缓冲与防踢台阶），配 v_clip_raw 与 v_guard=5。',
+        io: 'Disc: 438D→1D | Critics: 595D→1D (×2)',
+        pbase: '4,884,997 (4.88 M 合计)', plarge: '21,843,973 (21.84 M 合计)',
+        opt: 'FlatAdam (LR 3e-4)', ema: 'Critics Target EMA (0.995)'
+      }
+    };
+
+    document.querySelectorAll('.arch-node').forEach(el => {
+      el.addEventListener('click', () => {
+        const d = modInfo[el.dataset.mod];
+        if (!d) return;
+        const tag = document.getElementById('ins-tag');
+        tag.textContent = d.tag; tag.className = d.cls;
+        document.getElementById('ins-name').textContent = d.name;
+        document.getElementById('ins-desc').textContent = d.desc;
+        document.getElementById('ins-io').textContent = d.io;
+        document.getElementById('ins-pbase').textContent = d.pbase;
+        document.getElementById('ins-plarge').textContent = d.plarge;
+        document.getElementById('ins-opt').textContent = d.opt;
+        document.getElementById('ins-ema').textContent = d.ema;
+      });
+    });
+
+    // ==================== 5. Copy Code & Expand/Collapse Mod Cards ====================
+    document.getElementById('expand-all-mods').addEventListener('click', () => {
+      document.querySelectorAll('.mod-detail-card').forEach(d => { d.open = true; });
+    });
+    document.getElementById('collapse-all-mods').addEventListener('click', () => {
+      document.querySelectorAll('.mod-detail-card').forEach(d => { d.open = false; });
+    });
+
+    document.getElementById('copy-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('copy-btn');
+      try {
+        await navigator.clipboard.writeText(document.getElementById('code-block').innerText);
+        btn.textContent = '已复制 ✓';
+        setTimeout(() => btn.textContent = '复制伪代码', 1600);
+      } catch {
+        btn.textContent = '请手动全选复制';
+        setTimeout(() => btn.textContent = '复制伪代码', 1600);
+      }
+    });
+
+    // ==================== 6. Interactive Canvas Charts ====================
+    const slH = document.getElementById('sl-H');
+    const slLam = document.getElementById('sl-lam');
+    const slGam = document.getElementById('sl-gam');
+    const slLf = document.getElementById('sl-Lf');
+    const slRatio = document.getElementById('sl-ratio');
+
+    function cv(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+    function setupCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(280, Math.floor(canvas.getBoundingClientRect().width));
+      const h = 230;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w, h };
+    }
+
+    function drawCharts() {
+      const H = parseInt(slH.value, 10);
+      const lam = parseFloat(slLam.value);
+      const gam = parseFloat(slGam.value);
+      const Lf = parseFloat(slLf.value);
+      const ratio = parseFloat(slRatio.value);
+
+      document.getElementById('val-H').textContent = H + ' 步';
+      document.getElementById('val-lam').textContent = lam.toFixed(2);
+      document.getElementById('val-gam').textContent = gam.toFixed(3);
+      document.getElementById('val-Lf').textContent = Lf.toFixed(2);
+      document.getElementById('val-ratio').textContent = ratio.toFixed(1) + '×';
+
+      const prod = lam * Lf;
+      const pill = document.getElementById('stability-pill');
+      if (prod < 1.0) {
+        pill.className = 'badge badge-success';
+        pill.textContent = `安全封顶：λ·L_f = ${prod.toFixed(3)} < 1.0`;
+      } else {
+        pill.className = 'badge badge-error';
+        pill.textContent = `警告：λ·L_f = ${prod.toFixed(3)} ≥ 1.0（远端 OOD 风险）`;
+      }
+
+      const fg = cv('--fg'), muted = cv('--muted'), grid = cv('--border');
+      const c1 = cv('--chart-1'), c2 = cv('--chart-2'), c3 = cv('--chart-3'), c4 = cv('--chart-4'), errC = cv('--error');
+
+      // Chart A: Spectrum
+      const cSpec = document.getElementById('canvas-spectrum');
+      const { ctx: ctxA, w: wA, h: hA } = setupCanvas(cSpec);
+      ctxA.clearRect(0, 0, wA, hA);
+      const Tmax = 50;
+      const Zmb = (1 - Math.pow(gam, H)) / (1 - gam);
+      const Zbfm = (1 - Math.pow(lam, H)) / (1 - lam);
+      const mbArr = [], bfmArr = [], tailArr = [];
+      for (let t = 0; t <= Tmax; t++) {
+        mbArr.push(t < H ? Math.pow(gam, t) / Zmb : 0);
+        let wB = 0;
+        for (let k = 0; k <= Math.min(t, H - 1); k++) {
+          wB += ratio * (Math.pow(lam, k) / Zbfm) * (1 - gam) * Math.pow(gam, t - k);
+        }
+        bfmArr.push(wB);
+        tailArr.push(t >= H ? ratio * (1 - gam) * Math.pow(gam, t) : 0);
+      }
+
+      const maxA = Math.max(0.05, ...mbArr, ...bfmArr, ...tailArr) * 1.15;
+      const padL = 42, padR = 14, padT = 16, padB = 28;
+      const pW = wA - padL - padR, pH = hA - padT - padB;
+
+      ctxA.strokeStyle = grid; ctxA.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (pH * i) / 4;
+        ctxA.beginPath(); ctxA.moveTo(padL, y); ctxA.lineTo(wA - padR, y); ctxA.stroke();
+        ctxA.fillStyle = muted; ctxA.font = '10px ui-monospace, monospace'; ctxA.textAlign = 'right';
+        ctxA.fillText((maxA * (1 - i / 4)).toFixed(2), padL - 6, y + 3);
+      }
+      const xH = padL + (H / Tmax) * pW;
+      ctxA.save(); ctxA.setLineDash([4, 4]); ctxA.strokeStyle = muted;
+      ctxA.beginPath(); ctxA.moveTo(xH, padT); ctxA.lineTo(xH, padT + pH); ctxA.stroke();
+      ctxA.fillStyle = muted; ctxA.textAlign = 'center'; ctxA.fillText('t=H', xH, padT + 10);
+      ctxA.restore();
+
+      for (let t = 0; t <= Tmax; t += 10) {
+        const x = padL + (t / Tmax) * pW;
+        ctxA.fillStyle = muted; ctxA.font = '10px ui-monospace, monospace'; ctxA.textAlign = 'center';
+        ctxA.fillText('t=' + t, x, hA - 8);
+      }
+
+      const plotLine = (ctx, arr, color, dashed, maxY, widthP, heightP) => {
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2.2;
+        if (dashed) ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        arr.forEach((v, i) => {
+          const x = padL + (arr.length > 1 ? i / (arr.length - 1) : 0) * widthP;
+          const y = padT + heightP * (1 - v / maxY);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke(); ctx.restore();
+      };
+      plotLine(ctxA, mbArr, c1, false, maxA, pW, pH);
+      plotLine(ctxA, bfmArr, c2, false, maxA, pW, pH);
+      plotLine(ctxA, tailArr, c4, true, maxA, pW, pH);
+
+      // Chart B: Error
+      const cErr = document.getElementById('canvas-error');
+      const { ctx: ctxB, w: wB, h: hB } = setupCanvas(cErr);
+      ctxB.clearRect(0, 0, wB, hB);
+      const errD = [], errU = [];
+      let sumD = 0, sumU = 0;
+      for (let k = 0; k < H; k++) {
+        const ek = Math.abs(Lf - 1.0) < 1e-4 ? k : (Math.pow(Lf, k) - 1) / (Lf - 1);
+        const d = (Math.pow(lam, k) / Zbfm) * ek;
+        const u = (1.0 / H) * ek;
+        errD.push(d); errU.push(u);
+        sumD += d; sumU += u;
+      }
+      document.getElementById('err-summary').textContent = `累计放大倍数：衰减 ${sumD.toFixed(2)} vs. 等权 ${sumU.toFixed(2)}`;
+      const maxB = Math.max(0.5, ...errD, ...errU) * 1.15;
+      const pWB = wB - padL - padR, pHB = hB - padT - padB;
+
+      ctxB.strokeStyle = grid; ctxB.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (pHB * i) / 4;
+        ctxB.beginPath(); ctxB.moveTo(padL, y); ctxB.lineTo(wB - padR, y); ctxB.stroke();
+        ctxB.fillStyle = muted; ctxB.font = '10px ui-monospace, monospace'; ctxB.textAlign = 'right';
+        ctxB.fillText((maxB * (1 - i / 4)).toFixed(2), padL - 6, y + 3);
+      }
+      const stepK = Math.max(1, Math.floor(H / 6));
+      for (let k = 0; k < H; k += stepK) {
+        const x = padL + (H > 1 ? k / (H - 1) : 0) * pWB;
+        ctxB.fillStyle = muted; ctxB.font = '10px ui-monospace, monospace'; ctxB.textAlign = 'center';
+        ctxB.fillText('k=' + k, x, hB - 8);
+      }
+      plotLine(ctxB, errU, errC, true, maxB, pWB, pHB);
+      plotLine(ctxB, errD, c3, false, maxB, pWB, pHB);
+      ctxB.fillStyle = c2; ctxB.beginPath(); ctxB.arc(padL, padT + pHB, 4, 0, Math.PI * 2); ctxB.fill();
+      ctxB.fillStyle = fg; ctxB.font = '10.5px sans-serif'; ctxB.textAlign = 'left';
+      ctxB.fillText('k=0: 零 WM 漂移', padL + 8, padT + pHB - 6);
+    }
+
+    [slH, slLam, slGam, slLf, slRatio].forEach(el => el.addEventListener('input', drawCharts));
+    window.addEventListener('resize', drawCharts);
+    requestAnimationFrame(drawCharts);
+  </script>
+</body>
+</html>

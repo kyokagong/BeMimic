@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BeMimic 方案 C（v9）：势能差分塑形 + 滑动目标 + 双 Env PCGrad 完整落地手册</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --sidebar: #101622;
+      --card: #141c2b;
+      --content: #0e1420;
+      --border: #243047;
+      --card-border: #1e293d;
+      --fg: #e6edf7;
+      --muted: #93a4be;
+      --code-fg: #c9d8f0;
+      --primary: #4f8cff;
+      --primary-fg: #ffffff;
+      --secondary: #1d283d;
+      --secondary-fg: #c6d5ee;
+      --accent: #1d2a42;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --chart-1: #4f8cff;
+      --chart-2: #10b981;
+      --chart-3: #f59e0b;
+      --chart-4: #a855f7;
+      --chart-5: #ec4899;
+      --chart-6: #06b6d4;
+      --shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    }
+    html.light {
+      --bg: #f4f7fb;
+      --sidebar: #ffffff;
+      --card: #ffffff;
+      --content: #f8fafd;
+      --border: #d8e1ee;
+      --card-border: #e5ecf5;
+      --fg: #111827;
+      --muted: #526177;
+      --code-fg: #1e293b;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+      --secondary: #ebf1fb;
+      --secondary-fg: #1e3a8a;
+      --accent: #e5eefc;
+      --success: #15803d;
+      --warning: #b45309;
+      --error: #dc2626;
+      --chart-1: #2563eb;
+      --chart-2: #059669;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+      --chart-5: #db2777;
+      --chart-6: #0891b2;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 14px; scroll-behavior: smooth; }
+    body {
+      margin: 0; padding: 0; background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+      line-height: 1.6; -webkit-font-smoothing: antialiased;
+    }
+
+    .sticky-header {
+      position: sticky; top: 0; z-index: 40;
+      background: var(--sidebar); border-bottom: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .header-inner {
+      padding: 14px 20px 10px; max-width: 1220px; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .header-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px;
+      font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    }
+    .badge-primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .badge-success { border-color: var(--success); color: var(--success); background: var(--content); }
+    .badge-warn { border-color: var(--warning); color: var(--warning); background: var(--content); }
+    .badge-error { border-color: var(--error); color: var(--error); background: var(--content); }
+
+    h1 { margin: 6px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    h3 { margin: 0; font-size: 14px; font-weight: 700; }
+    p { margin: 0; }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .btn {
+      cursor: pointer; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      transition: all 0.15s ease; font-family: inherit;
+    }
+    .btn:hover { background: var(--accent); border-color: var(--primary); }
+    .btn-active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .btn-active:hover { background: var(--primary); }
+    .nav-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .nav-tabs .btn { white-space: nowrap; }
+
+    main { padding: 20px 20px 56px; max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: var(--shadow); }
+    .subcard { background: var(--content); border: 1px solid var(--card-border); border-radius: 9px; padding: 14px; }
+    .section-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--card-border);
+    }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    .grid { display: grid; gap: 14px; }
+    .g-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .g-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .g-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .g-3-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+    @media (max-width: 960px) {
+      .g-2, .g-3, .g-4, .g-3-2 { grid-template-columns: 1fr; }
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: left; }
+    th { padding: 9px 10px; border-bottom: 1.5px solid var(--border); color: var(--muted); font-weight: 700; white-space: nowrap; }
+    td { padding: 9px 10px; border-bottom: 1px solid var(--card-border); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--accent); }
+
+    .math-block {
+      font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+      overflow-x: auto; line-height: 1.85; padding: 12px 14px;
+      border-radius: 8px; background: var(--card); border: 1px solid var(--card-border);
+      font-size: 14.5px;
+    }
+    .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; font-size: 0.9em; line-height: 1.15; }
+    .frac-num { border-bottom: 1px solid currentColor; padding: 0 4px 1px; }
+    .frac-den { padding: 1px 4px 0; }
+    .sum-op { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; line-height: 1.0; }
+    .sum-lim { font-size: 0.72em; font-style: normal; }
+    .sum-sym { font-size: 1.45em; font-style: normal; line-height: 0.95; }
+
+    pre {
+      margin: 0; padding: 14px; border-radius: 8px; overflow-x: auto;
+      background: var(--card); border: 1px solid var(--card-border);
+      color: var(--code-fg); font-size: 12px; line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--secondary); color: var(--secondary-fg);
+    }
+    pre code { padding: 0; background: transparent; color: inherit; }
+
+    .kpi { background: var(--content); border: 1px solid var(--card-border); border-radius: 9px; padding: 12px 14px; }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 18px; font-weight: 800; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .kv-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--card-border); font-size: 12.5px; }
+    .kv-row:last-child { border-bottom: none; }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .callout {
+      border-left: 3.5px solid var(--primary); background: var(--content);
+      padding: 12px 14px; border-radius: 0 8px 8px 0; font-size: 12.5px;
+    }
+    .callout-warn { border-left-color: var(--warning); }
+    .callout-success { border-left-color: var(--success); }
+    .callout-error { border-left-color: var(--error); }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Header -->
+  <header class="sticky-header">
+    <div class="header-inner">
+      <div class="header-top">
+        <div>
+          <div class="badges">
+            <span class="badge badge-primary">BeMimic · 方案 C（v9 工程落地方案）</span>
+            <span class="badge badge-warn">专治 v1~v8 奖励反向 &amp; 尺度失衡 &amp; 双 Env 打架</span>
+            <span class="badge badge-success">半小时低侵入改动 · 兼容 Muon</span>
+          </div>
+          <h1>BeMimic 方案 C：势能差分塑形 + 滑动目标 Bellman + 双 Env PCGrad 手术手册</h1>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <a href="./index.html" class="btn">← 返回总架构手册 (index.html)</a>
+          <button id="theme-toggle" class="btn">切换浅色/深色</button>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="nav-tabs">
+        <button data-tab="all" class="btn btn-active">全景视图</button>
+        <button data-tab="diag" class="btn">1. v1~v8 病灶复盘与总览</button>
+        <button data-tab="shaping" class="btn">2. 势能差分 &amp; 滑动目标修复</button>
+        <button data-tab="sim" class="btn">3. 交互式 PCGrad &amp; 势能仿真器</button>
+        <button data-tab="env" class="btn">4. 双 Env 隔离与 Muon 协同</button>
+        <button data-tab="code" class="btn">5. v9 即插即用 PyTorch 代码</button>
+        <button data-tab="gate" class="btn">6. 监控探针与升级决策树</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- Summary KPI Strip -->
+    <section class="grid g-4">
+      <div class="kpi">
+        <div class="kpi-label">改造定位（v9 最小侵入补丁）</div>
+        <div class="kpi-val" style="color:var(--primary);">保留现有 E<sub>φ</sub> / S<sub>ξ</sub></div>
+        <div class="kpi-sub">不重构骨干，仅改 Loss + 1D 输入 + 梯度手术</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">核心突破 ①：消除基线差</div>
+        <div class="kpi-val" style="color:var(--success);">[-256, 256] → ΔΦ ∈ ±0.05</div>
+        <div class="kpi-sub">归一化势能差分 ΔΦ<sub>k</sub> 剥离 200+ 静态基线</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">核心突破 ②：根治 180° 反向</div>
+        <div class="kpi-val" style="color:var(--warning);">z<sub>g,t</sub> → z<sub>g,t+1</sub> + τ<sub>cmd</sub></div>
+        <div class="kpi-sub">滑动目标 Bellman 治好“跑步时 BFM 逼刹车”</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">核心突破 ③：反双 Env 内战</div>
+        <div class="kpi-val" style="color:var(--chart-4);">EMA-GradNorm + PCGrad</div>
+        <div class="kpi-sub">梯度范数拉齐 + 负余弦投影剔除反向分量</div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 1: DIAGNOSIS & PLAN C OVERVIEW ==================== -->
+    <section class="card section-block" data-section="diag">
+      <div class="section-head">
+        <div>
+          <h2>1. v1~v8 实验病灶复盘：为什么之前会打架？方案 C 如何四刀精准切除？</h2>
+          <p class="muted">将 8 版实测暴露的三个现象逐一映射到数学根因，并用最小代码改动闭环修复</p>
+        </div>
+        <span class="badge badge-error">Root Cause → Surgical Fix</span>
+      </div>
+
+      <div class="table-wrap subcard" style="margin-bottom:16px;">
+        <table>
+          <thead>
+            <tr>
+              <th>v1~v8 实测痛点</th>
+              <th>底层数学与物理根因</th>
+              <th>方案 C 对应手术刀</th>
+              <th>理论参考文献</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. <code>reward_mb</code> 与 <code>reward_bfm</code> 方向相反</strong></td>
+              <td>静态后继方程 <code>S(z<sub>t</sub>, z<sub>g</sub>) = (1−γ)z<sub>t</sub> + γS(z<sub>t+1</sub>, z<sub>g</sub>)</code> 假设 <code>z<sub>g</sub></code> 是<strong>静止终点</strong>；在高速跟踪 Env 中，BFM 逼机器人<strong>刹停在 z<sub>t+1</sub></strong>，而 MB 逼机器人<strong>加速冲向 z<sub>t+16</sub></strong>，梯度直接 180° 反向！</td>
+              <td><strong>手术 ①：滑动目标 Bellman 方程</strong><br>TD 目标由 <code>S<sub>ξ̄</sub>(z<sub>t+1</sub>, z<sub>g,t</sub>)</code> 改为 <code>S<sub>ξ̄</sub>(z<sub>t+1</sub>, <strong>z<sub>g,t+1</sub></strong>)</code>，动态跟踪与静态恢复无缝统一</td>
+              <td class="muted">BeJEPA (2026)<br>TD-JEPA (ICLR 2025)</td>
+            </tr>
+            <tr>
+              <td><strong>2. 两者绝对值差距过大、效果不明显</strong></td>
+              <td><code>Q<sub>BFM</sub> ∈ [-256, 256]</code>（后期常驻 180~230 高基线），而 <code>r<sub>MB</sub> ∈ [0, 6]</code>；即使做标量 std 归一，穿过 H 步 WM 的 BPTT 梯度范数与 0 跳 BFM 梯度范数仍相差 <strong>10~100 倍</strong>！</td>
+              <td><strong>手术 ②：归一化势能增量 ΔΦ<sub>k</sub> + EMA 梯度范数对齐</strong><br>先把 <code>Q<sub>BFM</sub></code> 映到 <code>[0, 1]</code> 再取步间净增量 <code>γΦ<sub>k+1</sub> − sg[Φ<sub>k</sub>]</code>，彻底抹掉高基线，再在梯度空间拉齐范数</td>
+              <td class="muted">Potential-Based Shaping<br>(Ng et al., ICML 1999)<br>GradNorm (ICML 2018)</td>
+            </tr>
+            <tr>
+              <td><strong>3. 2 个不同 Env 共享 Actor 互相打架</strong></td>
+              <td>同一观测“(站立, 目标在 0.5m 外)”，Env 1 要求“0.02s 紧跟”，Env 2 要求“打破姿势走过去”；Actor 分辨不出所处模式，同一 batch 内两套梯度相互拉扯抵消！</td>
+              <td><strong>手术 ③ + ④：1D 任务时距 τ<sub>cmd</sub> + 双 Env PCGrad</strong><br>输入端显式注入时距消除 POMDP 歧义；反向传播时按 Env/目标分组做 PCGrad 投影删反向分量</td>
+              <td class="muted">PCGrad (NeurIPS 2020)<br>CAGrad (NeurIPS 2021)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Architecture Flow SVG for Plan C -->
+      <div class="subcard" style="overflow-x:auto;">
+        <div style="font-size:12.5px; font-weight:700; margin-bottom:8px;">方案 C（v9）单步训练信号与无冲突梯度流全景图</div>
+        <svg viewBox="0 0 820 270" style="width:100%; height:auto; min-width:600px; display:block;">
+          <defs>
+            <marker id="a-fg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--fg)" />
+            </marker>
+            <marker id="a-pri" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+            </marker>
+            <marker id="a-suc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--success)" />
+            </marker>
+          </defs>
+
+          <!-- Env 1 Box -->
+          <rect x="14" y="20" width="175" height="96" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.8" />
+          <text x="26" y="42" font-size="12" font-weight="700" fill="var(--chart-1)">Env 1 · 跟踪环境</text>
+          <text x="26" y="61" font-size="11" fill="var(--muted)">• 注入 τ_cmd = 0.01</text>
+          <text x="26" y="78" font-size="11" fill="var(--muted)">• 滑动目标 z_{g,t+1}</text>
+          <text x="26" y="95" font-size="11" fill="var(--muted)">• 产生损失 L_env1</text>
+
+          <!-- Env 2 Box -->
+          <rect x="14" y="148" width="175" height="96" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+          <text x="26" y="170" font-size="12" font-weight="700" fill="var(--chart-2)">Env 2 · 倒地/到达环境</text>
+          <text x="26" y="189" font-size="11" fill="var(--muted)">• 注入 τ_cmd = 1.00</text>
+          <text x="26" y="206" font-size="11" fill="var(--muted)">• 静止终点 z_{g,t+1}=z_g</text>
+          <text x="26" y="223" font-size="11" fill="var(--muted)">• 产生损失 L_env2</text>
+
+          <!-- Shaping Box -->
+          <rect x="228" y="44" width="208" height="176" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.8" />
+          <text x="240" y="67" font-size="12" font-weight="700" fill="var(--chart-3)">统一势能差分塑形器</text>
+          <text x="240" y="88" font-size="11" fill="var(--muted)">① 归一化势能 Φ ∈ [0, 1]</text>
+          <text x="240" y="106" font-size="11" fill="var(--muted)">② 步间净增量 (防抵消!):</text>
+          <text x="240" y="124" font-size="11" font-weight="700" fill="var(--fg)">ΔΦ_k = γΦ_{k+1} − sg[Φ_k]</text>
+          <text x="240" y="144" font-size="11" fill="var(--muted)">③ 零基线合并:</text>
+          <text x="240" y="162" font-size="11" font-weight="700" fill="var(--fg)">r_shaped = r_MB + β·ΔΦ_k</text>
+          <text x="240" y="184" font-size="10.5" fill="var(--success)">✓ 抹掉 200+ 静态基线</text>
+          <text x="240" y="202" font-size="10.5" fill="var(--success)">✓ 保留 k=0..H-1 密集梯度</text>
+
+          <!-- PCGrad Box -->
+          <rect x="476" y="44" width="182" height="176" rx="8" fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.8" />
+          <text x="488" y="67" font-size="12" font-weight="700" fill="var(--chart-4)">梯度外科手术室</text>
+          <text x="488" y="88" font-size="11" fill="var(--muted)">① 分别求 g_1, g_2</text>
+          <text x="488" y="106" font-size="11" fill="var(--muted)">② EMA 范数拉齐:</text>
+          <text x="488" y="123" font-size="11" fill="var(--fg)">g̃_i = (n̄ / n_i) · g_i</text>
+          <text x="488" y="144" font-size="11" fill="var(--muted)">③ 若 ⟨g̃_1, g̃_2⟩ &lt; 0:</text>
+          <text x="488" y="162" font-size="11" font-weight="700" fill="var(--fg)">PCGrad 正交投影</text>
+          <text x="488" y="184" font-size="10.5" fill="var(--primary)">④ 记录 cos_sim &amp; ratio</text>
+          <text x="488" y="202" font-size="10.5" fill="var(--primary)">⑤ 合成唯一 g_final</text>
+
+          <!-- Muon Update Box -->
+          <rect x="694" y="76" width="112" height="112" rx="8" fill="var(--card)" stroke="var(--success)" stroke-width="2" />
+          <text x="706" y="102" font-size="12" font-weight="700" fill="var(--success)">Actor 更新</text>
+          <text x="706" y="124" font-size="11" fill="var(--muted)">1. 写入 p.grad</text>
+          <text x="706" y="142" font-size="11" fill="var(--muted)">2. 双重裁剪</text>
+          <text x="706" y="160" font-size="11" font-weight="700" fill="var(--fg)">3. Muon.step()</text>
+          <text x="706" y="177" font-size="10.5" fill="var(--muted)">4. EMA 0.995</text>
+
+          <!-- Arrows -->
+          <path d="M 189 68 L 222 100" fill="none" stroke="var(--chart-1)" stroke-width="1.8" marker-end="url(#a-pri)" />
+          <path d="M 189 196 L 222 164" fill="none" stroke="var(--chart-2)" stroke-width="1.8" marker-end="url(#a-suc)" />
+          <line x1="436" y1="132" x2="470" y2="132" stroke="var(--fg)" stroke-width="1.8" marker-end="url(#a-fg)" />
+          <line x1="658" y1="132" x2="688" y2="132" stroke="var(--success)" stroke-width="2" marker-end="url(#a-suc)" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 2: POTENTIAL SHAPING & SLIDING GOAL MATH ==================== -->
+    <section class="card section-block" data-section="shaping">
+      <div class="section-head">
+        <div>
+          <h2>2. 核心数学原理：归一化势能增量塑形 &amp; 滑动目标 Bellman 修复</h2>
+          <p class="muted">严格拆解为什么“直接加 Q_BFM 必炸”、“纯 Ng 伸缩和会抵消中间步”，以及加 sg[Φ_k] 的精妙破局</p>
+        </div>
+        <span class="badge">Ng (1999) + Sliding Bellman</span>
+      </div>
+
+      <div class="grid g-2">
+        <!-- Left: Normalized Potential & Non-Cancelling Advantage -->
+        <div class="subcard" style="display:flex; flex-direction:column; gap:10px;">
+          <h3 style="color:var(--chart-1);">一、 势能差分塑形（彻底消灭 200+ 静态基线！）</h3>
+
+          <div class="math-block" style="font-size:13.5px;">
+            <strong>① 归一化有界 BFM 势能函数（压缩至 [0, 1]）：</strong><br />
+            Φ(s<sub>k</sub>, z<sub>g,k</sub>) := <span class="frac"><span class="frac-num">1</span><span class="frac-den">2</span></span>
+            ⎛ 1 + <span class="frac"><span class="frac-num">1</span><span class="frac-den">d</span></span> ⟨ S<sub>ξ</sub>(E<sub>φ</sub>(x<sub>k</sub>), h<sub>k</sub><sup>priv</sup>, z<sub>g,k</sub>), z<sub>g,k</sub> ⟩ ⎞ ∈ [0, 1]
+          </div>
+
+          <div class="callout callout-warn">
+            <strong>⚠️ 隐藏数学陷阱（纯 Ng 势能和的中间步抵消现象）：</strong><br />
+            若直接按经典公式 <code>F_k = γ·ĉ_{k+1}·Φ_{k+1} − ĉ_k·Φ_k</code> 做 γ<sup>k</sup> 累加，由伸缩相消（Telescoping Sum）：<br />
+            <code>∑<sub>k=0..H−1</sub> γ<sup>k</sup> F_k = γ<sup>H</sup> ĉ<sub>H</sub> Φ<sub>H</sub> − Φ<sub>0</sub></code><br />
+            中间步 <code>k = 1..H−1</code> 的 Φ 全被代数约掉了！这会让你重新退回“只有第 H 步有 BFM 梯度”，丢掉 k=0 的 0 跳优势！
+          </div>
+
+          <div class="math-block" style="font-size:13.5px; border-color:var(--success);">
+            <strong>② 方案 C 破局公式（带 stop-gradient 的步间 BFM 净增量 / 优势）：</strong><br />
+            ΔΦ<sub>k</sub> := γ·ĉ<sub>k+1</sub>·Φ(ŝ<sub>k+1</sub>, z<sub>g,k+1</sub>) − <strong>sg[</strong> ĉ<sub>k</sub>·Φ(ŝ<sub>k</sub>, z<sub>g,k</sub>) <strong>]</strong>
+            <br />
+            <i>r</i><sub>shaped, k</sub> = <i>r</i><sub>MB, k</sub> + β · <span class="frac"><span class="frac-num">λ<sup>k</sup></span><span class="frac-den">γ<sup>k</sup></span></span> · ΔΦ<sub>k</sub>
+          </div>
+
+          <div class="callout callout-success">
+            <strong>为什么给减数加 <code>sg[Φ_k]</code> 是一举三得的绝杀？</strong><br />
+            1. <strong>数值基线清零</strong>：ΔΦ<sub>k</sub> 反映“动作 a<sub>k</sub> 让 BFM 长期价值<strong>净增加了多少</strong>”，均值≈0、幅度 ≈ ±0.03，与单步 r<sub>MB</sub> 完美同量纲；<br />
+            2. <strong>中间步不抵消</strong>：减数无梯度，因此 <code>k=0</code> 步直接给出 1 步精确 BFM 梯度 <code>γ∇<sub>a0</sub>Φ(ŝ<sub>1</sub>)</code>，<code>k=1..H−1</code> 步继续保留 λ<sup>k</sup> 衰减深度监督；<br />
+            3. <strong>防 OOD 封顶</strong>：保持 <code>λ · L<sub>f</sub> &lt; 1</code> 依然严格锁死远端世界模型复合误差！
+          </div>
+        </div>
+
+        <!-- Right: Sliding-Goal Bellman Fix -->
+        <div class="subcard" style="display:flex; flex-direction:column; gap:10px;">
+          <h3 style="color:var(--chart-2);">二、 滑动目标 Bellman 方程（根治“跑步时 BFM 逼刹车”）</h3>
+
+          <div class="callout callout-error">
+            <strong>为什么 v1~v8 在跟踪环境里会出现 <code>cos(g_mb, g_bfm) &lt; 0</code>？</strong><br />
+            旧版 TD 目标用的是 <code>y_t^S = (1−γ)z_t + γ S_ξ̄(z_{t+1}, <strong>z_{g,t}</strong>)</code>（目标锁定在第 t 帧不动）。当参考动作在 2 m/s 狂奔时，<code>S_ξ</code> 认为最理想的状态是“一直停在 z_{g,t} 别动”，于是 BFM 梯度拼命往后拉刹车，而 MB 梯度拼命往前拽加速，两股力量在关节力矩上直接正面对撞！
+          </div>
+
+          <div class="math-block" style="font-size:13.5px; border-color:var(--primary);">
+            <strong>③ 方案 C 统一滑动目标 Bellman 自举（仅改 1 个下标！）：</strong><br />
+            <i>y</i><sub>t</sub><sup>S</sup> = sg[ (1 − γ<sub>t</sub>) z<sub>t</sub> + γ<sub>t</sub> · S<sub>ξ̄</sub>( z<sub>t+1</sub>, h<sub>t+1</sub><sup>priv</sup>, <strong>z<sub>g, t+1</sub></strong>, <strong>τ<sub>cmd, t+1</sub></strong> ) ]
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>环境类型</th><th>z<sub>g, t+1</sub> 取值</th><th>τ<sub>cmd</sub> 取值</th><th>S<sub>ξ</sub> 学到的物理行为</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Env 1 (跟踪)</strong></td>
+                  <td class="mono">E<sub>φ</sub>(x<sub>t+1</sub><sup>ref</sup>) 随时间前滑</td>
+                  <td class="mono">0.01</td>
+                  <td>评估“顺着移动参考轨迹一直跟下去”的价值 → <strong>不再逼刹车，与 MB 同向！</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>Env 2 (倒地/到达)</strong></td>
+                  <td class="mono">z<sub>g, t+1</sub> ≡ z<sub>g</sub> (恒定终点)</td>
+                  <td class="mono">1.00</td>
+                  <td>严格退化为 BeJEPA/I-BFM 静态目标后继 → <strong>自主爬起、跨步回位、续干活！</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout">
+            <strong>实现防坑细节：</strong>回放池每个 transition 除了存 <code>(s_t, a_t, s_{t+1}, z_{g,t})</code> 外，只需额外存 1 步后的 <code>z_{g,t+1}</code> 和 <code>τ_{cmd,t+1}</code>（或者直接存参考帧索引 <code>ref_idx</code>，Env 1 查 <code>ref_idx + 1</code>，Env 2 查固定 <code>goal_idx</code>，几乎零额外显存开销！）。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 3: INTERACTIVE PCGRAD & SHAPING SIMULATOR ==================== -->
+    <section class="card section-block" data-section="sim">
+      <div class="section-head">
+        <div>
+          <h2>3. 交互式几何仿真器：PCGrad 梯度手术 &amp; 势能基线消除效果验证</h2>
+          <p class="muted">拖动下方滑块模拟 v1~v8 中观察到的“方向相反（夹角 &gt; 90°）”与“绝对值差 10~20 倍”，实时观察普通相加 vs. 方案 C 的合力变化</p>
+        </div>
+        <span id="sim-status" class="badge badge-success">PCGrad 已激活：双目标投影均为正收益 ✓</span>
+      </div>
+
+      <!-- Controls -->
+      <div class="subcard grid g-4" style="margin-bottom:14px;">
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">两路原始梯度夹角 θ</span><strong id="v-angle" class="mono">135° (严重冲突)</strong></div>
+          <input id="sl-angle" type="range" min="15" max="172" step="1" value="135" />
+        </label>
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">范数倍率 ||g₁|| / ||g₂||</span><strong id="v-mag" class="mono">8.0×</strong></div>
+          <input id="sl-mag" type="range" min="0.2" max="15.0" step="0.2" value="8.0" />
+        </label>
+        <label>
+          <div class="kv-row" style="border:none; padding:0 0 4px;"><span class="muted">势能塑形系数 β</span><strong id="v-beta" class="mono">1.0</strong></div>
+          <input id="sl-beta" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+        </label>
+        <div style="display:flex; flex-direction:column; justify-content:center; gap:5px;">
+          <span class="muted">对比查看模式：</span>
+          <div style="display:flex; gap:4px;">
+            <button id="mode-all" class="btn btn-active" style="flex:1; padding:4px 6px;">三者叠加</button>
+            <button id="mode-pcg" class="btn" style="flex:1; padding:4px 6px;">仅方案 C</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g-2">
+        <!-- Canvas 1: 2D PCGrad Vector Geometry -->
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12.5px;">
+            <strong>图 A：2D 参数空间梯度冲突与 PCGrad 投影几何</strong>
+            <span id="cos-readout" class="mono muted">cos = -0.707</span>
+          </div>
+          <canvas id="canvas-pcgrad" height="270" style="width:100%; display:block;"></canvas>
+          <div class="grid g-2" style="margin-top:10px; gap:8px; font-size:12px;">
+            <div class="card" style="padding:8px 10px; box-shadow:none;">
+              <div class="muted">普通直接相加 (g₁ + g₂) 对两目标收益：</div>
+              <div id="naive-proj" class="mono" style="margin-top:3px; font-weight:700;">—</div>
+            </div>
+            <div class="card" style="padding:8px 10px; box-shadow:none; border-color:var(--success);">
+              <div class="muted">方案 C (范数对齐 + PCGrad) 对两目标收益：</div>
+              <div id="planc-proj" class="mono" style="margin-top:3px; font-weight:700;">—</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas 2: Potential Baseline Removal -->
+        <div class="subcard">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:12.5px;">
+            <strong>图 B：原始 Q_BFM 绝对值碾压 vs. 方案 C 势能差分 ΔΦ_k</strong>
+            <span class="mono muted">t = 0 ~ 15 步 (H=16)</span>
+          </div>
+          <canvas id="canvas-shaping" height="270" style="width:100%; display:block;"></canvas>
+          <div style="display:flex; flex-wrap:wrap; gap:14px; margin-top:10px; font-size:12px;" class="muted">
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--error);"></span>旧版原始 Q_BFM (190~225 高基线碾压)</span>
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--chart-1);"></span>单步物理跟踪 r_MB (0.2~0.9)</span>
+            <span style="display:flex; align-items:center; gap:5px;"><span class="dot" style="background:var(--chart-2);"></span>方案 C 放大后的势能增量 β·ΔΦ_k (零基线!)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 4: DUAL-ENV ISOLATION & MUON COMPATIBILITY ==================== -->
+    <section class="card section-block" data-section="env">
+      <div class="section-head">
+        <div>
+          <h2>4. 双 Env 防内战工程设计：τ<sub>cmd</sub> 去歧义、分组 PCGrad 与 Muon 协作铁律</h2>
+          <p class="muted">彻底理清 Env 1 / Env 2 数据流如何拆分、为什么必须用 EMA 范数而非单步硬除，以及 PCGrad 与 Muon 的正确调用顺序</p>
+        </div>
+        <span class="badge badge-primary">Multi-Env + Muon Safe</span>
+      </div>
+
+      <div class="grid g-3">
+        <!-- Pillar 1 -->
+        <div class="subcard" style="display:flex; flex-direction:column; gap:8px;">
+          <h3 style="color:var(--chart-1);">① 1D 任务时距 τ<sub>cmd</sub> 消除 POMDP 歧义</h3>
+          <p class="muted">
+            给 Actor (M3)、后继网 (M6) 与评论家 (M9/M10) 统一追加 1 维连续标量：
+          </p>
+          <div class="math-block" style="font-size:13px; padding:8px 10px;">
+            τ<sub>cmd</sub> = clip( ΔT<sub>goal</sub> / 2.0s, 0, 1 )
+          </div>
+          <ul class="muted" style="margin:0; padding-left:16px; display:flex; flex-direction:column; gap:4px;">
+            <li><strong>Env 1（50 Hz 逐帧跟踪）</strong>：<code>ΔT = 0.02s → τ = 0.01</code>；</li>
+            <li><strong>Env 2（倒地爬起 / 远距目标）</strong>：<code>ΔT ≥ 2.0s → τ = 1.00</code>；</li>
+            <li><strong>推理兼容</strong>：真机逐帧跟踪传 <code>0.01</code>，检测到摔倒或下发远距单帧目标传 <code>1.0</code>（零额外延迟，且支持连续过渡！）。</li>
+          </ul>
+        </div>
+
+        <!-- Pillar 2 -->
+        <div class="subcard" style="display:flex; flex-direction:column; gap:8px;">
+          <h3 style="color:var(--chart-2);">② EMA 梯度范数对齐（严禁单步硬归一化！）</h3>
+          <p class="muted">
+            很多人写 PCGrad 前直接用 <code>g_i / g_i.norm()</code>，这是一个<strong>隐蔽大坑</strong>：当 Env 1 已经基本收敛、真实梯度很小时，单步硬除会把随机噪声强行放大成 1.0 冲毁已学好的策略！
+          </p>
+          <div class="math-block" style="font-size:12.5px; padding:8px 10px;">
+            n<sub>i</sub> ← 0.99·n<sub>i</sub> + 0.01·||g<sub>i</sub>||<sub>2</sub><br />
+            g̃<sub>i</sub> = <span class="frac"><span class="frac-num">mean(n<sub>1</sub>, n<sub>2</sub>)</span><span class="frac-den">max(n<sub>i</sub>, n<sub>min</sub>)</span></span> · g<sub>i</sub>
+          </div>
+          <p class="muted">
+            用 <strong>EMA 滑动范数 + 下限保护 <code>n_min = 1e-3</code></strong>：既拉平了两路长期平均尺度差，又完整保留每一步梯度的真实相对大小！
+          </p>
+        </div>
+
+        <!-- Pillar 3 -->
+        <div class="subcard" style="display:flex; flex-direction:column; gap:8px;">
+          <h3 style="color:var(--chart-3);">③ PCGrad 与 Muon 优化器的严格协同顺序</h3>
+          <p class="muted">
+            Muon 会对 2D 权重矩阵的动量做 Newton-Schulz 光谱正交化。若调用顺序搞错会破坏动量几何！<strong>必须严格遵守四步串行顺序</strong>：
+          </p>
+          <ol class="muted" style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
+            <li>分别反传 <code>L_env1</code> 与 <code>L_env2</code>（或 <code>L_mb</code> 与 <code>L_bfm</code>），取出扁平梯度 <code>g1, g2</code>；</li>
+            <li>执行 <strong>EMA 范数对齐 + PCGrad 投影</strong>，合成唯一无冲突梯度 <code>g_final</code> 写回 <code>p.grad</code>；</li>
+            <li>对 <code>p.grad</code> 执行<strong>双重裁剪</strong>（Global Norm 1.0 + Elem 0.1）；</li>
+            <li>调用 <strong>单次 <code>opt_actor_muon.step()</code></strong> + <code>actor_ema</code> 更新！</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="subcard" style="margin-top:14px;">
+        <h3 style="margin-bottom:8px;">两级手术怎么选？Reward-Level PCGrad vs. Env-Level PCGrad</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>手术粒度</th><th>拆分的梯度组</th><th>多耗时间</th><th>核心收益与推荐场景</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Env-Level PCGrad（首推！）</strong></td>
+                <td class="mono">g_env1 (Tracking Env)<br>vs.<br>g_env2 (Recovery/Goal Env)</td>
+                <td class="mono">+10%~15%</td>
+                <td><strong>直接根治“2 个不同 env 打架”！</strong>且在各自 Env 内已用滑动目标 + 势能差分消除了 MB/BFM 冲突，2 路反传性价比最高。</td>
+              </tr>
+              <tr>
+                <td><strong>Reward-Level PCGrad（诊断期叠加）</strong></td>
+                <td class="mono">g_mb (纯物理跟踪)<br>vs.<br>g_bfm (BFM 势能增量)</td>
+                <td class="mono">+10%~15%</td>
+                <td>若发现单 Env 内 MB 与 BFM 仍有局部方向拉扯，可在 Env 1 / Env 2 内进一步做 MB vs. BFM 投影，或直接 3 路（<code>g_env1_mb, g_env1_bfm, g_env2_all</code>）联合 PCGrad。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECTION 5: DROP-IN PYTORCH IMPLEMENTATION ==================== -->
+    <section class="card section-block" data-section="code">
+      <div class="section-head">
+        <div>
+          <h2>5. v9 即插即用 PyTorch 代码模块（直接复制到训练代码即可运行）</h2>
+          <p class="muted">包含完整势能差分塑形器、滑动目标 TD 损失、EMA-GradNorm + PCGrad 手术类（兼容 Muon）以及 6 项核心监控日志输出</p>
+        </div>
+        <button id="copy-code" class="btn">复制完整代码</button>
+      </div>
+
+      <pre id="planc-code"><code>import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+# ==============================================================================
+# 1. 归一化 BFM 势能函数 &amp; 步间防抵消净增量塑形器 (Ng 1999 + Stop-Grad Advantage)
+# ==============================================================================
+def bfm_normalized_potential(S_net, z_cur, h_priv, z_goal, tau_cmd, d=256):
+    """将双集成悲观 BFM 后继价值严格映射到 [0, 1] 势能空间，消除 d=256 尺度爆炸。"""
+    # S_net 返回 2 个集成成员 [B, 2, d]
+    z_sf_1, z_sf_2 = S_net(z_cur, h_priv, z_goal, tau_cmd)
+    q1 = (z_sf_1 * z_goal).sum(dim=-1) / float(d)        # ∈ [-1, 1]
+    q2 = (z_sf_2 * z_goal).sum(dim=-1) / float(d)        # ∈ [-1, 1]
+    q_pess = 0.5 * (q1 + q2) - 0.25 * torch.abs(q1 - q2) # BeJEPA 悲观集成 (κ=0.25)
+    phi = 0.5 * (1.0 + q_pess)                           # 严格归一化至 [0, 1]
+    return phi
+
+
+def compute_sliding_goal_successor_loss(S_net, S_ema, z_t, z_next, h_t, h_next,
+                                        z_g_t, z_g_next, tau_t, tau_next, done, gamma=0.98):
+    """
+    核心修复 ①：滑动目标 Bellman 方程，根治“高速跟踪时 BFM 逼刹车”的 180° 反向冲突！
+    - Env 1 (Tracking): z_g_next = E_phi(ref[t+1]) 随参考帧前滑
+    - Env 2 (Recovery/Goal): z_g_next == z_g_t 保持静止终点
+    """
+    gamma_t = gamma * (1.0 - done).unsqueeze(-1)
+    with torch.no_grad():
+        sf_next_1, sf_next_2 = S_ema(z_next, h_next, z_g_next, tau_next)
+        sf_next = 0.5 * (sf_next_1 + sf_next_2)
+        y_S = (1.0 - gamma_t) * z_t + gamma_t * sf_next
+    pred_1, pred_2 = S_net(z_t, h_t, z_g_t, tau_t)
+    return 0.5 * (F.mse_loss(pred_1, y_S) + F.mse_loss(pred_2, y_S))
+
+
+# ==============================================================================
+# 2. EMA 梯度范数对齐 + 多组 PCGrad 冲突手术器 (原生兼容 Muon + FlatAdam)
+# ==============================================================================
+class EMAGradNormPCGrad:
+    def __init__(self, num_groups=2, ema_decay=0.99, min_norm=1e-3, group_weights=None):
+        self.K = num_groups
+        self.decay = ema_decay
+        self.min_norm = min_norm
+        self.weights = group_weights if group_weights is not None else [1.0 / num_groups] * num_groups
+        self.ema_norms = [None] * num_groups
+
+    @staticmethod
+    def _flatten_grads(grads, params):
+        flat = []
+        for g, p in zip(grads, params):
+            flat.append(torch.zeros_like(p).reshape(-1) if g is None else g.reshape(-1))
+        return torch.cat(flat)
+
+    @staticmethod
+    def _write_back_grads(flat_g, params):
+        offset = 0
+        for p in params:
+            numel = p.numel()
+            p.grad = flat_g[offset:offset + numel].view_as(p).clone()
+            offset += numel
+
+    def backward_and_merge(self, losses, actor_params, clip_norm=1.0, clip_elem=0.1):
+        """
+        losses: List[Tensor]，例如 [L_env1, L_env2] 或 [L_mb, L_bfm]
+        返回诊断字典 diag，直接记录到 WandB / TensorBoard！
+        """
+        assert len(losses) == self.K
+        raw_grads = []
+        raw_norms = []
+
+        for i, loss in enumerate(losses):
+            grads = torch.autograd.grad(
+                loss, actor_params,
+                retain_graph=(i &lt; self.K - 1),
+                allow_unused=True
+            )
+            g_flat = self._flatten_grads(grads, actor_params).float()
+            n_cur = g_flat.norm(2).item()
+            raw_grads.append(g_flat)
+            raw_norms.append(n_cur)
+            if self.ema_norms[i] is None:
+                self.ema_norms[i] = max(n_cur, self.min_norm)
+            else:
+                self.ema_norms[i] = self.decay * self.ema_norms[i] + (1.0 - self.decay) * n_cur
+
+        # Step A: EMA 梯度范数对齐（防大范数吞噬弱分支，又防收敛后放大噪声）
+        mean_norm = sum(self.ema_norms) / self.K
+        aligned_grads = [
+            g * (mean_norm / max(n_ema, self.min_norm))
+            for g, n_ema in zip(raw_grads, self.ema_norms)
+        ]
+
+        # Step B: PCGrad 两两投影剔除反向冲突分量
+        proj_grads = [g.clone() for g in aligned_grads]
+        cos_list = []
+        conflict_count = 0
+        eps = 1e-8
+
+        for i in range(self.K):
+            for j in range(self.K):
+                if i == j:
+                    continue
+                dot = torch.dot(proj_grads[i], aligned_grads[j])
+                if i &lt; j:
+                    cos_ij = (dot / (proj_grads[i].norm() * aligned_grads[j].norm() + eps)).item()
+                    cos_list.append(cos_ij)
+                if dot &lt; 0.0:
+                    conflict_count += 1
+                    proj_grads[i] = proj_grads[i] - (dot / (aligned_grads[j].pow(2).sum() + eps)) * aligned_grads[j]
+
+        # Step C: 加权合并 → 写回 p.grad → 双重裁剪（随后直接交给 Muon.step()！）
+        g_final = sum(w * g for w, g in zip(self.weights, proj_grads))
+        self._write_back_grads(g_final, actor_params)
+        torch.nn.utils.clip_grad_norm_(actor_params, clip_norm)
+        for p in actor_params:
+            if p.grad is not None:
+                p.grad.clamp_(-clip_elem, clip_elem)
+
+        return {
+            "diag/cos_g0_g1": cos_list[0] if cos_list else 1.0,
+            "diag/pcgrad_triggered": float(conflict_count &gt; 0),
+            "diag/raw_norm_0": raw_norms[0],
+            "diag/raw_norm_1": raw_norms[1] if len(raw_norms) &gt; 1 else 0.0,
+            "diag/raw_norm_ratio": raw_norms[0] / (raw_norms[1] + 1e-8) if len(raw_norms) &gt; 1 else 1.0,
+            "diag/final_grad_norm": g_final.norm(2).item(),
+        }
+
+
+# ==============================================================================
+# 3. v9 Actor 更新完整调用片段 (Env 1 跟踪 + Env 2 倒地/到达，无缝接入 Muon)
+# ==============================================================================
+def actor_update_step_plan_c(actor, wm, task_enc, S_net, Q_cpr, Q_aux,
+                             batch_env1, batch_env2, surgery: EMAGradNormPCGrad,
+                             opt_muon, actor_ema, H_eff=16, gamma=0.98, lam=0.80, beta_bfm=1.0):
+    def compute_env_loss(b, is_recovery_env: bool):
+        tau_val = 1.0 if is_recovery_env else 0.01
+        tau_cmd = torch.full((b.B, 1), tau_val, device=b.device)
+        x_hat, c_hat = b.x_0, torch.ones(b.B, device=b.device)
+        J_mb, J_delta_bfm = 0.0, 0.0
+        Z_mb = (1.0 - gamma ** H_eff) / (1.0 - gamma)
+        Z_bfm = (1.0 - lam ** H_eff) / (1.0 - lam)
+        delta_logs = []
+
+        for k in range(H_eff):
+            o_hat = wm.analytic_obs(x_hat, b.xi) + b.sensor_noise[k]
+            z_cur = task_enc(attach_rho(x_hat))
+            z_g_k = b.z_goal_seq[:, k]                    # Env1 滑动, Env2 恒定
+            z_g_next = b.z_goal_seq[:, min(k + 1, H_eff)]
+            skip_gate = torch.exp(-(tilt_err(x_hat) ** 2) / 0.25) * (0.0 if is_recovery_env else 1.0)
+
+            a_k = actor(o_hat, b.h_priv[:, k], z_g_k, tau_cmd, b.err_bypass[:, k]) \
+                  + skip_gate * b.ref_skip[:, k]
+            x_next, r_mb, d_hat = wm.rollout_step(x_hat, a_k, b.m[:, k], b.xi)
+            c_next = c_hat * (1.0 - d_hat)
+            z_next = task_enc(attach_rho(x_next))
+
+            # 方案 C 核心：归一化势能增量 ΔΦ_k (减数 sg 截断，既清基线又不抵消中间步!)
+            phi_cur = bfm_normalized_potential(S_net, z_cur, b.h_priv[:, k], z_g_k, tau_cmd)
+            phi_nxt = bfm_normalized_potential(S_net, z_next, b.h_priv[:, k + 1], z_g_next, tau_cmd)
+            delta_phi = gamma * c_next * phi_nxt - (c_hat * phi_cur).detach()
+            delta_logs.append(delta_phi.detach())
+
+            # Env 1 跟踪与 Env 2 恢复均同源受益，无静态基线挤压
+            J_mb = J_mb + c_hat * (gamma ** k / Z_mb) * r_mb
+            J_delta_bfm = J_delta_bfm + (lam ** k / Z_bfm) * delta_phi
+            x_hat, c_hat = x_next, c_next
+
+        # 0 跳安全与风格正则 (CPR + AUX)
+        a_0 = actor(b.o_0, b.h_priv[:, 0], b.z_goal_seq[:, 0], tau_cmd, b.err_bypass[:, 0])
+        reg = 0.005 * Q_cpr(b.x_0, b.h_priv[:, 0], a_0, b.z_goal_seq[:, 0]) \
+            + 0.005 * Q_aux(b.x_0, b.h_priv[:, 0], a_0, b.z_goal_seq[:, 0])
+        loss = -(J_mb + beta_bfm * J_delta_bfm + reg).mean()
+        return loss, torch.stack(delta_logs).std().item()
+
+    L_env1, std_d1 = compute_env_loss(batch_env1, is_recovery_env=False)
+    L_env2, std_d2 = compute_env_loss(batch_env2, is_recovery_env=True)
+
+    # 先 PCGrad + EMA 范数对齐 + 双重裁剪，再单次 Muon.step()！
+    opt_muon.zero_grad(set_to_none=True)
+    actor_params = [p for p in actor.parameters() if p.requires_grad]
+    diag = surgery.backward_and_merge([L_env1, L_env2], actor_params, clip_norm=1.0, clip_elem=0.1)
+    opt_muon.step()
+    polyak_update(actor_ema, actor, decay=0.995)
+
+    diag["diag/delta_phi_std_env1"] = std_d1
+    diag["diag/delta_phi_std_env2"] = std_d2
+    return diag</code></pre>
+    </section>
+
+    <!-- ==================== SECTION 6: DIAGNOSTIC PROBES & DECISION TREE ==================== -->
+    <section class="card section-block" data-section="gate">
+      <div class="section-head">
+        <div>
+          <h2>6. v9 监控诊断仪表盘 &amp; 后续架构升级决策门控（Plan C → A / B）</h2>
+          <p class="muted">不要盲目猜效果！跑 3,000~5,000 步后直接看下面 6 个量化探针，20 分钟内做出最科学决策</p>
+        </div>
+        <span class="badge badge-success">Data-Driven Decision Gate</span>
+      </div>
+
+      <div class="table-wrap subcard" style="margin-bottom:16px;">
+        <table>
+          <thead>
+            <tr>
+              <th>WandB / TB 监控指标</th>
+              <th>健康绿区（方案 C 生效）</th>
+              <th>黄区预警（需微调超参）</th>
+              <th>红区警报（根因未除，切方案 A/B）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono"><strong>diag/cos_g0_g1</strong><br><span class="muted">(双 Env / MB-BFM 余弦)</span></td>
+              <td style="color:var(--success);">均值 &gt; +0.10，负值占比 &lt; 20%</td>
+              <td style="color:var(--warning);">在 -0.1 ~ +0.1 震荡（调大 τ_cmd 嵌入维度）</td>
+              <td style="color:var(--error);">持续 &lt; -0.30（底层表征度量严重对立）</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>diag/pcgrad_triggered</strong><br><span class="muted">(PCGrad 触发率)</span></td>
+              <td style="color:var(--success);">初期 40% → 稳态 &lt; 25%</td>
+              <td style="color:var(--warning);">长期维持 35%~55%（需拆 3 路 PCGrad）</td>
+              <td style="color:var(--error);">长期 &gt; 65%（两个任务共享层容量不足或奖励不兼容）</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>diag/raw_norm_ratio</strong><br><span class="muted">(对齐前梯度范数比)</span></td>
+              <td style="color:var(--success);">0.3 ~ 3.0（势能差分已起效）</td>
+              <td style="color:var(--warning);">3.0 ~ 10.0（调整 β_bfm，EMA 范数可兜底）</td>
+              <td style="color:var(--error);">&gt; 50× 或 &lt; 0.02×（检查某一路是否饱和/梯度消失）</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>diag/delta_phi_std</strong><br><span class="muted">(势能增量波动标准差)</span></td>
+              <td style="color:var(--success);">0.005 ~ 0.05（健康灵敏）</td>
+              <td style="color:var(--warning);">&lt; 0.001（S_ξ 坍缩或未学会区分状态）</td>
+              <td style="color:var(--error);">&gt; 0.30（S_ξ 发散，检查 v_guard 与 γ 归一化）</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>eval/env1_mpjpe_mm</strong><br><span class="muted">(Env 1 跟踪误差)</span></td>
+              <td style="color:var(--success);">随步数单调下降，不因加 Env 2 倒退</td>
+              <td style="color:var(--warning);">比纯跟踪基线差 5~10 mm（检查 τ=0.01 路径）</td>
+              <td style="color:var(--error);">明显滞后或误差反弹（静态目标泄漏进 Env 1）</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>eval/env2_fall_sr</strong><br><span class="muted">(Env 2 倒地爬起续干活)</span></td>
+              <td style="color:var(--success);">快速爬升至 &gt; 70% 且动作自然</td>
+              <td style="color:var(--warning);">爬起来但姿势怪异（提高 M8 正样本起身占比）</td>
+              <td style="color:var(--error);">趴地不动（检查是否忘关倒地硬终止或 gate 未归零）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Next-Step Decision Cards -->
+      <div class="grid g-3">
+        <div class="subcard" style="border-color:var(--success);">
+          <strong style="color:var(--success); font-size:13.5px;">路径 1：全部绿区 → 直接放量训大库！</strong>
+          <p class="muted" style="margin-top:6px;">
+            若 <code>cos_g0_g1 &gt; 0.1</code>、<code>env1_mpjpe</code> 与 <code>env2_fall_sr</code> 同步上涨且无跷跷板效应，说明方案 C 已经彻底治好打架问题！直接开启全量 BONES-SEED + 7×10 地形 + 2000N 击倒跑满训练即可。
+          </p>
+        </div>
+        <div class="subcard" style="border-color:var(--primary);">
+          <strong style="color:var(--primary); font-size:13.5px;">路径 2：仍有轻微拖累且重工程落地 → 切方案 B</strong>
+          <p class="muted" style="margin-top:6px;">
+            如果发现 BFM 自监督潜空间本身和窄核跟踪精度仍有上限矛盾，立刻切换 <strong>方案 B（双尺度唯一物理奖励 r<sub>phys</sub> + 目标条件 V<sub>ψ</sub> 的 TD-MPC2/λ-MVE）</strong>，彻底只留一把物理尺子，最快拿 SOTA 工程结果。
+          </p>
+        </div>
+        <div class="subcard" style="border-color:var(--chart-4);">
+          <strong style="color:var(--chart-4); font-size:13.5px;">路径 3：追求纯正零样本 BFM 理论统一 → 切方案 A</strong>
+          <p class="muted" style="margin-top:6px;">
+            如果需要保留任意标量奖励零样本投影能力并冲顶会理论创新，升级 <strong>方案 A（给 E<sub>φ</sub> 加等距物理度量对齐 L<sub>metric</sub> + STEVE 方差自适应单源融合）</strong>，把两把尺子在流形层彻底合二为一。
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // 1. Theme Toggle
+    const themeBtn = document.getElementById('theme-toggle');
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      document.documentElement.classList.add('light');
+    }
+    themeBtn.addEventListener('click', () => {
+      document.documentElement.classList.toggle('light');
+      drawAll();
+    });
+
+    // 2. Tabs
+    const tabBtns = document.querySelectorAll('#nav-tabs .btn');
+    const sections = document.querySelectorAll('.section-block');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.tab;
+        tabBtns.forEach(b => b.classList.toggle('btn-active', b === btn));
+        sections.forEach(s => { s.style.display = (t === 'all' || s.dataset.section === t) ? '' : 'none'; });
+        if (t === 'all' || t === 'sim') requestAnimationFrame(drawAll);
+      });
+    });
+
+    // 3. Copy Code
+    document.getElementById('copy-code').addEventListener('click', async () => {
+      const btn = document.getElementById('copy-code');
+      try {
+        await navigator.clipboard.writeText(document.getElementById('planc-code').innerText);
+        btn.textContent = '已复制 ✓';
+        setTimeout(() => btn.textContent = '复制完整代码', 1600);
+      } catch {
+        btn.textContent = '请手动全选复制';
+        setTimeout(() => btn.textContent = '复制完整代码', 1600);
+      }
+    });
+
+    // 4. Interactive Simulators
+    const slAngle = document.getElementById('sl-angle');
+    const slMag = document.getElementById('sl-mag');
+    const slBeta = document.getElementById('sl-beta');
+    let viewMode = 'all';
+    document.getElementById('mode-all').addEventListener('click', () => {
+      viewMode = 'all';
+      document.getElementById('mode-all').classList.add('btn-active');
+      document.getElementById('mode-pcg').classList.remove('btn-active');
+      drawAll();
+    });
+    document.getElementById('mode-pcg').addEventListener('click', () => {
+      viewMode = 'pcg';
+      document.getElementById('mode-pcg').classList.add('btn-active');
+      document.getElementById('mode-all').classList.remove('btn-active');
+      drawAll();
+    });
+
+    function cv(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+    function setupCanvas(c, height = 270) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(280, Math.floor(c.getBoundingClientRect().width));
+      c.width = w * dpr; c.height = height * dpr;
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w, h: height };
+    }
+
+    function drawArrow(ctx, x0, y0, x1, y1, color, width = 2.4, dashed = false, label = '') {
+      ctx.save();
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
+      if (dashed) ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      const head = 8;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - head * Math.cos(ang - 0.42), y1 - head * Math.sin(ang - 0.42));
+      ctx.lineTo(x1 - head * Math.cos(ang + 0.42), y1 - head * Math.sin(ang + 0.42));
+      ctx.closePath(); ctx.fill();
+      if (label) {
+        ctx.font = 'bold 11px ui-monospace, monospace';
+        ctx.fillText(label, x1 + 6 * Math.cos(ang), y1 + 6 * Math.sin(ang) - 4);
+      }
+      ctx.restore();
+    }
+
+    function drawPCGrad() {
+      const deg = parseFloat(slAngle.value);
+      const rad = deg * Math.PI / 180;
+      const ratio = parseFloat(slMag.value);
+
+      const conflictText = deg > 90 ? ' (反向冲突!)' : (deg > 60 ? ' (近似正交)' : ' (同向协同)');
+      document.getElementById('v-angle').textContent = deg.toFixed(0) + '°' + conflictText;
+      document.getElementById('v-mag').textContent = ratio.toFixed(1) + '×';
+
+      const cosVal = Math.cos(rad);
+      document.getElementById('cos-readout').textContent = `cos(θ) = ${cosVal.toFixed(3)}`;
+
+      // Unit directions u1 = (1, 0), u2 = (cos(rad), -sin(rad)) (y up on screen is -y)
+      const u1 = [1, 0];
+      const u2 = [Math.cos(rad), -Math.sin(rad)];
+
+      // Raw magnitudes normalized to fit canvas visually: |g2| = 1, |g1| = ratio
+      const g1Raw = [u1[0] * ratio, u1[1] * ratio];
+      const g2Raw = [u2[0] * 1.0, u2[1] * 1.0];
+
+      // Naive sum (normalized for display direction check)
+      const gNaive = [g1Raw[0] + g2Raw[0], g1Raw[1] + g2Raw[1]];
+      const naiveDot1 = (gNaive[0] * u1[0] + gNaive[1] * u1[1]) / (Math.hypot(...gNaive) + 1e-8);
+      const naiveDot2 = (gNaive[0] * u2[0] + gNaive[1] * u2[1]) / (Math.hypot(...gNaive) + 1e-8);
+
+      // Plan C: EMA-GradNorm aligns both to unit scale 1.0 -> g1A = u1, g2A = u2
+      let p1 = [...u1], p2 = [...u2];
+      const dotA = u1[0] * u2[0] + u1[1] * u2[1];
+      if (dotA < 0) {
+        p1 = [u1[0] - dotA * u2[0], u1[1] - dotA * u2[1]];
+        p2 = [u2[0] - dotA * u1[0], u2[1] - dotA * u1[1]];
+      }
+      const gPlanC = [0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1])];
+      const pcDot1 = (gPlanC[0] * u1[0] + gPlanC[1] * u1[1]) / (Math.hypot(...gPlanC) + 1e-8);
+      const pcDot2 = (gPlanC[0] * u2[0] + gPlanC[1] * u2[1]) / (Math.hypot(...gPlanC) + 1e-8);
+
+      const fmtDot = (v) => `<span style="color:${v >= 0 ? 'var(--success)' : 'var(--error)'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}</span>`;
+      document.getElementById('naive-proj').innerHTML = `目标1: ${fmtDot(naiveDot1)} &nbsp;|&nbsp; 目标2: ${fmtDot(naiveDot2)}`;
+      document.getElementById('planc-proj').innerHTML = `目标1: ${fmtDot(pcDot1)} &nbsp;|&nbsp; 目标2: ${fmtDot(pcDot2)}`;
+
+      const pill = document.getElementById('sim-status');
+      if (deg > 90) {
+        pill.className = 'badge badge-success';
+        pill.textContent = `PCGrad 已介入：消除负投影 (${cosVal.toFixed(2)})，双目标均转正收益 ✓`;
+      } else {
+        pill.className = 'badge badge-primary';
+        pill.textContent = `夹角 ≤ 90° 无反向冲突：仅执行 EMA 范数拉齐 (${ratio.toFixed(1)}× → 1:1)`;
+      }
+
+      const canvas = document.getElementById('canvas-pcgrad');
+      const { ctx, w, h } = setupCanvas(canvas, 270);
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w * 0.44, cy = h * 0.68;
+      const scale = Math.min(w, h) * 0.34;
+      const border = cv('--border'), muted = cv('--muted');
+      const c1 = cv('--chart-1'), c2 = cv('--chart-2'), errC = cv('--error'), sucC = cv('--success'), c4 = cv('--chart-4');
+
+      // Axes & unit circle
+      ctx.strokeStyle = border; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(20, cy); ctx.lineTo(w - 20, cy); ctx.moveTo(cx, 18); ctx.lineTo(cx, h - 18); ctx.stroke();
+      ctx.save(); ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(cx, cy, scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      // Draw aligned unit vectors g1_tilde, g2_tilde
+      drawArrow(ctx, cx, cy, cx + u1[0] * scale, cy + u1[1] * scale, c1, 2.2, false, 'g̃₁ (Env1/MB)');
+      drawArrow(ctx, cx, cy, cx + u2[0] * scale, cy + u2[1] * scale, c2, 2.2, false, 'g̃₂ (Env2/BFM)');
+
+      // Draw projected components if conflict
+      if (dotA < 0) {
+        drawArrow(ctx, cx, cy, cx + p1[0] * scale, cy + p1[1] * scale, c4, 1.5, true, '');
+        drawArrow(ctx, cx, cy, cx + p2[0] * scale, cy + p2[1] * scale, c4, 1.5, true, '');
+      }
+
+      // Draw Naive sum direction (scaled to unit radius * 1.15 for visual clarity)
+      if (viewMode === 'all') {
+        const nLen = Math.hypot(...gNaive) + 1e-8;
+        const nx = gNaive[0] / nLen * scale * 1.12;
+        const ny = gNaive[1] / nLen * scale * 1.12;
+        drawArrow(ctx, cx, cy, cx + nx, cy + ny, errC, 2.5, true, '直接相加 (g₁+g₂)');
+      }
+
+      // Draw Plan C final direction
+      const pLen = Math.hypot(...gPlanC) + 1e-8;
+      const px = gPlanC[0] / pLen * scale * 1.18;
+      const py = gPlanC[1] / pLen * scale * 1.18;
+      drawArrow(ctx, cx, cy, cx + px, cy + py, sucC, 3.0, false, '方案 C 合力 g_final');
+
+      ctx.fillStyle = muted; ctx.font = '10.5px sans-serif';
+      ctx.fillText('虚线圆 = EMA 对齐后单位范数', 14, h - 10);
+    }
+
+    function drawShaping() {
+      const beta = parseFloat(slBeta.value);
+      document.getElementById('v-beta').textContent = beta.toFixed(1);
+
+      const canvas = document.getElementById('canvas-shaping');
+      const { ctx, w, h } = setupCanvas(canvas, 270);
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 44, padR = 16, padT = 18, padB = 28;
+      const pW = w - padL - padR, pH = h - padT - padB;
+      const grid = cv('--border'), muted = cv('--muted');
+      const c1 = cv('--chart-1'), c2 = cv('--chart-2'), errC = cv('--error');
+
+      // Simulated 16-step trajectory during disturbance/step recovery
+      const H = 16;
+      const rawQ = [], rMB = [], dPhi = [];
+      for (let k = 0; k < H; k++) {
+        // Raw Q_BFM sits high at 195 -> 222
+        const q = 195 + 26 * (1 - Math.exp(-k / 6.0)) + 2.5 * Math.sin(k * 0.7);
+        const phiCur = 0.5 * (1 + q / 256);
+        const qNext = 195 + 26 * (1 - Math.exp(-(k + 1) / 6.0)) + 2.5 * Math.sin((k + 1) * 0.7);
+        const phiNext = 0.5 * (1 + qNext / 256);
+        rawQ.push(q / 256); // normalized visual top band
+        rMB.push(0.25 + 0.55 * (1 - Math.exp(-k / 5.0)));
+        // Amplify delta_phi visually to show zero-baseline signal on same scale
+        dPhi.push(beta * 12.0 * (0.98 * phiNext - phiCur));
+      }
+
+      // Draw split horizontal panels: top = scale mismatch, bottom = aligned signal
+      const midY = padT + pH * 0.44;
+      ctx.strokeStyle = grid; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(w - padR, padT);
+      ctx.moveTo(padL, midY); ctx.lineTo(w - padR, midY);
+      ctx.moveTo(padL, padT + pH); ctx.lineTo(w - padR, padT + pH);
+      ctx.stroke();
+
+      // Zero line in bottom panel
+      const botZeroY = midY + (padT + pH - midY) * 0.72;
+      ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = muted;
+      ctx.beginPath(); ctx.moveTo(padL, botZeroY); ctx.lineTo(w - padR, botZeroY); ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = muted; ctx.font = '10px ui-monospace, monospace'; ctx.textAlign = 'right';
+      ctx.fillText('256', padL - 6, padT + 8);
+      ctx.fillText('0', padL - 6, midY - 4);
+      ctx.fillText('+1.0', padL - 6, midY + 14);
+      ctx.fillText('0.0', padL - 6, botZeroY + 3);
+
+      ctx.textAlign = 'left'; ctx.fillStyle = errC; ctx.font = 'bold 10.5px sans-serif';
+      ctx.fillText('旧版直接相加：Q_BFM 长期悬在 ~200+，把 0.5 左右的 r_MB 压成一条贴底直线！', padL + 6, padT + 13);
+      ctx.fillStyle = c2;
+      ctx.fillText('方案 C 势能差分：去掉高基线后，r_MB 与 β·ΔΦ_k 同量级清晰显现！', padL + 6, midY + 15);
+
+      const xOf = (k) => padL + (k / (H - 1)) * pW;
+
+      // Top panel: raw Q_BFM (~200/256) vs raw r_MB (~0.5/256)
+      ctx.strokeStyle = errC; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      rawQ.forEach((v, k) => {
+        const y = midY - v * (midY - padT - 18);
+        if (k === 0) ctx.moveTo(xOf(k), y); else ctx.lineTo(xOf(k), y);
+      });
+      ctx.stroke();
+
+      ctx.strokeStyle = c1; ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      rMB.forEach((v, k) => {
+        const y = midY - (v * 3.0 / 256) * (midY - padT - 18) - 2;
+        if (k === 0) ctx.moveTo(xOf(k), y); else ctx.lineTo(xOf(k), y);
+      });
+      ctx.stroke();
+
+      // Bottom panel: r_MB (0..1) and scaled beta*delta_phi around botZeroY
+      const botSpan = botZeroY - (midY + 20);
+      ctx.strokeStyle = c1; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      rMB.forEach((v, k) => {
+        const y = botZeroY - v * botSpan;
+        if (k === 0) ctx.moveTo(xOf(k), y); else ctx.lineTo(xOf(k), y);
+      });
+      ctx.stroke();
+
+      ctx.strokeStyle = c2; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      dPhi.forEach((v, k) => {
+        const clamped = Math.max(-0.35, Math.min(1.05, v));
+        const y = botZeroY - clamped * botSpan;
+        if (k === 0) ctx.moveTo(xOf(k), y); else ctx.lineTo(xOf(k), y);
+      });
+      ctx.stroke();
+
+      ctx.fillStyle = muted; ctx.font = '10px ui-monospace, monospace'; ctx.textAlign = 'center';
+      for (let k = 0; k < H; k += 3) {
+        ctx.fillText('k=' + k, xOf(k), h - 8);
+      }
+    }
+
+    function drawAll() { drawPCGrad(); drawShaping(); }
+    [slAngle, slMag, slBeta].forEach(el => el.addEventListener('input', drawAll));
+    window.addEventListener('resize', drawAll);
+    requestAnimationFrame(drawAll);
+  </script>
+</body>
+</html>

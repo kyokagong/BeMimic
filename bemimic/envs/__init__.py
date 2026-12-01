@@ -1,0 +1,15 @@
+from bemimic.envs.g1_constants import (
+    G1_ACTION_SCALE_DEFAULT,
+    G1_DEFAULT_JOINT_POS,
+    G1_JOINT_NAMES,
+    G1_NUM_JOINTS,
+    G1_TRACKED_BODY_NAMES,
+)
+
+__all__ = [
+    "G1_ACTION_SCALE_DEFAULT",
+    "G1_DEFAULT_JOINT_POS",
+    "G1_JOINT_NAMES",
+    "G1_NUM_JOINTS",
+    "G1_TRACKED_BODY_NAMES",
+]
